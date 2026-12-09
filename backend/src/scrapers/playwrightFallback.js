@@ -4,6 +4,7 @@ const {
   buildBrowserHeaders,
 } = require("./scraperClient");
 const { validateScraperUrl, isAllowedHostname } = require("../utils/ssrfGuard");
+const { getAmazonProduct } = require("./amazonProductExtractor");
 
 const isPlaywrightFallbackEnabled = (options = {}) => {
   if (typeof options.playwrightFallback === "boolean") {
@@ -135,6 +136,10 @@ const fetchHtmlWithPlaywright = async (
     const html = await page.content();
     const finalUrl = page.url();
     const httpStatus = response ? response.status() : 200;
+    const productData =
+      siteKey === "amazon"
+        ? await page.evaluate(getAmazonProduct)
+        : null;
 
     const contextCookies = await context.cookies().catch(() => []);
     setSessionCookiesFromPlaywright(siteKey, contextCookies);
@@ -143,6 +148,7 @@ const fetchHtmlWithPlaywright = async (
       httpStatus,
       finalUrl,
       html,
+      productData,
     };
   } finally {
     signal?.removeEventListener("abort", closeBrowserOnAbort);

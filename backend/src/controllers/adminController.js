@@ -98,6 +98,12 @@ const importProductFromSource = async (
     throw scrapeError;
   }
 
+  if (!Number.isFinite(scrapedData?.price) || scrapedData.price <= 0) {
+    const error = new Error("Scraper did not return a valid selling price.");
+    error.code = "SCRAPE_FAILED";
+    throw error;
+  }
+
   const normalizedSpecs = normalizeProduct(scrapedData.specifications);
   const featuresText = (scrapedData.features || []).join(" ");
 
@@ -145,7 +151,7 @@ const importProductFromSource = async (
       source: scrapedData.source || source,
       seller: null,
       price: scrapedData.price,
-      stock: true,
+      stock: scrapedData.inStock === false ? false : true,
       productUrl: scrapedData.productUrl,
       rating: scrapedData.rating || 0,
       reviewsCount: scrapedData.reviewsCount || 0,
@@ -252,6 +258,13 @@ const refreshProductPrice = asyncHandler(async (req, res) => {
   }
 
   const scrapedData = await scraper(listing.productUrl);
+  if (!Number.isFinite(scrapedData?.price) || scrapedData.price <= 0) {
+    return res.status(502).json({
+      success: false,
+      code: "SCRAPE_FAILED",
+      message: "Scraper did not return a valid selling price.",
+    });
+  }
 
   const oldPrice = listing.price;
 
@@ -259,6 +272,9 @@ const refreshProductPrice = asyncHandler(async (req, res) => {
   listing.rating = scrapedData.rating;
   listing.reviewsCount = scrapedData.reviewsCount;
   listing.images = scrapedData.images;
+  if (typeof scrapedData.inStock === "boolean") {
+    listing.stock = scrapedData.inStock;
+  }
   listing.scrapedAt = new Date();
 
   await listing.save();

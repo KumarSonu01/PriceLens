@@ -49,7 +49,7 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
     process.env.SCRAPER_MAX_DELAY_MS = originalMaxDelay;
   });
 
-  it("extracts in strict order: JSON-LD -> Open Graph -> CSS selectors", () => {
+  it("uses the verified Amazon selling-price element instead of metadata or other prices", () => {
     const htmlWithAll = `
       <html>
         <head>
@@ -69,8 +69,16 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
           </script>
         </head>
         <body>
-          <span id="productTitle">CSS Title Should Not Win</span>
-          <span class="a-price"><span class="a-offscreen">₹999</span></span>
+          <input id="ASIN" value="B0TEST1234" />
+          <span id="productTitle">Samsung Galaxy Test</span>
+          <div id="corePriceDisplay_desktop_feature_div">
+            <span class="a-price"><span class="a-offscreen">₹999</span></span>
+            <span class="priceToPay a-price">
+              <span class="a-price-symbol">₹</span>
+              <span class="a-price-whole">49,999</span>
+              <span class="a-price-fraction">50</span>
+            </span>
+          </div>
         </body>
       </html>
     `;
@@ -78,13 +86,17 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
     const res = scrapeAmazonProduct.parseHtml(htmlWithAll, {
       url: "https://www.amazon.in/dp/B0TEST123",
     });
-    assert.equal(res.title, "JSON-LD Phone Pro");
-    assert.equal(res.price, 49999);
-    assert.equal(res.brand, "TestBrand");
-    assert.equal(res.rating, 4.6);
-    assert.equal(res.reviewsCount, 320);
+    assert.equal(res.title, "Samsung Galaxy Test");
+    assert.equal(res.price, 49999.5);
+    assert.equal(res.currency, "₹");
+    assert.equal(res.formattedPrice, "₹49,999.50");
+    assert.equal(
+      res.priceSource,
+      "#corePriceDisplay_desktop_feature_div"
+    );
+    assert.equal(res.asin, "B0TEST1234");
     assert.equal(res.source, "Amazon");
-    assert.ok(res.images.includes("https://example.com/jsonld.jpg"));
+    assert.equal(res.extractionSuccess, true);
   });
 
   it("falls back to Open Graph meta tags when JSON-LD is absent", () => {
@@ -118,9 +130,15 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
     const amazonCssHtml = `
       <html>
         <body>
+          <input id="ASIN" value="B0TESTCSS1" />
           <span id="productTitle">Amazon CSS Headphones</span>
           <a id="bylineInfo">Visit the SoundMax Store</a>
-          <span class="priceToPay"><span class="a-offscreen">₹2,999</span></span>
+          <div id="corePrice_feature_div">
+            <span class="priceToPay a-price">
+              <span class="a-price-symbol">₹</span>
+              <span class="a-price-whole">2,999</span>
+            </span>
+          </div>
           <img id="landingImage" src="https://m.media-amazon.com/images/I/test._SX300_.jpg" />
           <span id="acrPopover">4.3 out of 5 stars</span>
           <span id="acrCustomerReviewText">1,245 ratings</span>
@@ -160,6 +178,104 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
     assert.equal(flipkartRes.brand, "PhoneCo");
     assert.equal(flipkartRes.rating, 4.4);
     assert.equal(flipkartRes.reviewsCount, 4510);
+  });
+
+  it("handles Amazon whole prices, alternate price containers, missing optional data, and out-of-stock status", () => {
+    const cases = [
+      {
+        container: "apex_desktop",
+        price: "1,23,456",
+        expected: 123456,
+        fraction: "",
+      },
+      {
+        container: "corePrice_feature_div",
+        price: "1,234",
+        expected: 1234.5,
+        fraction: "5",
+        availability: "Currently unavailable.",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const html = `
+        <div id="dp" data-asin="B0TESTASIN"></div>
+        <span id="productTitle">Amazon test product</span>
+        <div id="${testCase.container}">
+          <span class="priceToPay a-price">
+            <span class="a-price-symbol">₹</span>
+            <span class="a-price-whole">${testCase.price}</span>
+            ${testCase.fraction ? `<span class="a-price-fraction">${testCase.fraction}</span>` : ""}
+          </span>
+        </div>
+        ${testCase.availability ? `<div id="availability">${testCase.availability}</div>` : ""}
+      `;
+      const result = scrapeAmazonProduct.parseHtml(html, {
+        url: "https://www.amazon.in/dp/B0TESTASIN",
+      });
+
+      assert.equal(result.price, testCase.expected);
+      assert.equal(result.availability, testCase.availability || null);
+      assert.equal(result.inStock, testCase.availability ? false : null);
+      assert.deepEqual(result.images, []);
+      assert.equal(result.description, "");
+    }
+  });
+
+  it("rejects Amazon prices outside the verified selling-price containers", () => {
+    const html = `
+      <meta property="og:price:amount" content="12345" />
+      <script type="application/ld+json">
+        {"@type":"Product","offers":{"@type":"Offer","price":"54321"}}
+      </script>
+      <input id="ASIN" value="B0TESTASIN" />
+      <span id="productTitle">Amazon test product</span>
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price"><span class="a-price-whole">99,999</span></span>
+      </div>
+      <span class="priceToPay a-price">
+        <span class="a-price-symbol">₹</span>
+        <span class="a-price-whole">1</span>
+      </span>
+    `;
+
+    assert.throws(
+      () =>
+        scrapeAmazonProduct.parseHtml(html, {
+          url: "https://www.amazon.in/dp/B0TESTASIN",
+        }),
+      (error) =>
+        error instanceof ParseError &&
+        /selling price could not be reliably identified/i.test(error.message)
+    );
+  });
+
+  it("extracts visible Amazon product data without treating embedded A+ styles as description", () => {
+    const html = `
+      <input id="ASIN" value="B0TESTASIN" />
+      <span id="productTitle">Amazon product with optional fields</span>
+      <div id="apex_desktop">
+        <span class="priceToPay a-price">
+          <span class="a-price-symbol">₹</span>
+          <span class="a-price-whole">2,500</span>
+          <span class="a-price-fraction">00</span>
+        </span>
+      </div>
+      <div id="aplus_feature_div">
+        <style>.hidden { display: none; }</style>
+        <p>Visible product description.</p>
+      </div>
+      <div id="feature-bullets">
+        <ul><li><span>Long battery life for daily use</span></li></ul>
+      </div>
+    `;
+    const result = scrapeAmazonProduct.parseHtml(html, {
+      url: "https://www.amazon.in/dp/B0TESTASIN",
+    });
+
+    assert.equal(result.description, "Visible product description.");
+    assert.deepEqual(result.features, ["Long battery life for daily use"]);
+    assert.deepEqual(result.images, []);
   });
 
   it("throws typed BotChallengeError for CAPTCHA and Robot Check pages", () => {
@@ -276,11 +392,11 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
           getSetCookie: () => ["session-id=abc123; Path=/; HttpOnly"],
         },
         text: async () =>
-          '<html><head><meta property="og:title" content="Cached Item" /><meta property="og:price:amount" content="500" /></head><body></body></html>',
+          '<html><body><input id="ASIN" value="B0CACH0001" /><span id="productTitle">Cached Item</span><div id="corePriceDisplay_desktop_feature_div"><span class="priceToPay a-price"><span class="a-price-symbol">₹</span><span class="a-price-whole">500</span></span></div></body></html>',
       };
     };
 
-    const url = "https://www.amazon.in/dp/B0CACHE1";
+    const url = "https://www.amazon.in/dp/B0CACH0001";
     const first = await scrapeAmazonProduct(url, { fetchHtml: (u) => fetchHtmlWithSession(u, "amazon", SCRAPER_SELECTORS.amazon, { fetchImpl: mockFetch }) });
     assert.equal(first.title, "Cached Item");
     assert.equal(getCacheSize(), 1);
@@ -305,7 +421,18 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
 
   it("uses Playwright fallback only when feature flag is enabled", async () => {
     const jsShellHtml = "<html><body><div id='root'></div><script>/* hydration */</script></body></html>";
-    const renderedHtml = '<html><body><span id="productTitle">JS Rendered Product</span><span class="a-price"><span class="a-offscreen">₹4,599</span></span></body></html>';
+    const renderedHtml = `
+      <html><body>
+        <input id="ASIN" value="B0JS000002" />
+        <span id="productTitle">JS Rendered Product</span>
+        <div id="corePriceDisplay_desktop_feature_div">
+          <span class="priceToPay a-price">
+            <span class="a-price-symbol">₹</span>
+            <span class="a-price-whole">4,599</span>
+          </span>
+        </div>
+      </body></html>
+    `;
 
     let pwCalls = 0;
     const mockFetchHtml = async (url) => ({

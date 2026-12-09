@@ -17,6 +17,7 @@ const {
   extractProductData,
   logAndSaveDebug,
 } = require("./htmlExtractor");
+const { mapAmazonProduct } = require("./amazonProductExtractor");
 const {
   isPlaywrightFallbackEnabled,
   fetchHtmlWithPlaywright,
@@ -108,6 +109,23 @@ const validateAndThrowIfBlockedOrRedirected = ({
   return { retryWithPlaywright: false };
 };
 
+const getAmazonExtractionFailure = (productData) => {
+  if (!productData?.title) {
+    return "Amazon product title could not be detected.";
+  }
+  if (!productData.asin) {
+    return "Amazon product ASIN could not be detected.";
+  }
+  if (
+    !productData.extractionSuccess ||
+    !Number.isFinite(productData.price) ||
+    productData.price <= 0
+  ) {
+    return "Amazon selling price could not be reliably identified.";
+  }
+  return "";
+};
+
 const createScraper = (siteKey) => {
   const config = SCRAPER_SELECTORS[siteKey];
   if (!config) {
@@ -123,7 +141,28 @@ const createScraper = (siteKey) => {
       config,
     });
 
-    const productData = extractProductData(html, siteKey, config);
+    const productData = extractProductData(html, siteKey, config, {
+      pageUrl: finalUrl || url,
+    });
+    const amazonFailure =
+      siteKey === "amazon" ? getAmazonExtractionFailure(productData) : "";
+    if (amazonFailure) {
+      logAndSaveDebug({
+        source: config.source,
+        url,
+        finalUrl: finalUrl || url,
+        httpStatus,
+        html,
+        reason: amazonFailure,
+      });
+      throw new ParseError(amazonFailure, {
+        source: config.source,
+        url,
+        finalUrl: finalUrl || url,
+        httpStatus,
+      });
+    }
+
     if (!productData.title) {
       logAndSaveDebug({
         source: config.source,
@@ -188,12 +227,15 @@ const createScraper = (siteKey) => {
 
     let productData = check.retryWithPlaywright
       ? null
-      : extractProductData(html, siteKey, config);
+      : extractProductData(html, siteKey, config, {
+          pageUrl: finalUrl || url,
+        });
 
-    if (
-      (!productData || !productData.title) &&
-      playwrightEnabled
-    ) {
+    const needsPlaywrightFallback =
+      !productData ||
+      !productData.title ||
+      (siteKey === "amazon" && getAmazonExtractionFailure(productData));
+    if (needsPlaywrightFallback && playwrightEnabled) {
       const pwFn =
         options.fetchWithPlaywright ||
         ((targetUrl) =>
@@ -213,7 +255,35 @@ const createScraper = (siteKey) => {
         allowContinueInterstitial: false,
       });
 
-      productData = extractProductData(html, siteKey, config);
+      productData = extractProductData(html, siteKey, config, {
+        pageUrl: finalUrl || url,
+      });
+      if (siteKey === "amazon" && pwResult.productData) {
+        productData = mapAmazonProduct(
+          pwResult.productData,
+          productData || {},
+          config.defaultCategory || "General"
+        );
+      }
+    }
+
+    const amazonFailure =
+      siteKey === "amazon" ? getAmazonExtractionFailure(productData) : "";
+    if (amazonFailure) {
+      logAndSaveDebug({
+        source: config.source,
+        url,
+        finalUrl,
+        httpStatus,
+        html,
+        reason: amazonFailure,
+      });
+      throw new ParseError(amazonFailure, {
+        source: config.source,
+        url,
+        finalUrl,
+        httpStatus,
+      });
     }
 
     if (!productData || !productData.title) {

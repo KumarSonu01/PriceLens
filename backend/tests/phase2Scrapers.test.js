@@ -58,11 +58,18 @@ describe("Phase 2: All 4 site scrapers with saved HTML fixtures & registry", () 
     );
     assert.equal(result.brand, "Apple");
     assert.equal(result.price, 19990);
+    assert.equal(result.currency, "₹");
+    assert.equal(result.formattedPrice, "₹19,990.00");
+    assert.equal(result.asin, "B0CHWRXH8B");
+    assert.equal(
+      result.description,
+      "Active Noise Cancellation and Personalized Spatial Audio."
+    );
     assert.equal(result.rating, 4.5);
     assert.equal(result.reviewsCount, 12480);
     assert.equal(result.source, "Amazon");
     assert.equal(result.productUrl, url);
-    assert.ok(result.images.length >= 1);
+    assert.ok(result.images.length >= 2);
     assert.equal(result.specifications.Connectivity, "Bluetooth 5.3");
   });
 

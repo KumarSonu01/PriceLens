@@ -1,6 +1,10 @@
 const fs = require("fs");
 const path = require("path");
 const cheerio = require("cheerio");
+const {
+  extractAmazonProductFromHtml,
+  mapAmazonProduct,
+} = require("./amazonProductExtractor");
 
 const DEBUG_DIR = path.resolve(__dirname, "../../debug");
 
@@ -525,8 +529,25 @@ const extractFromCssSelectors = ($, siteKey, config) => {
  * 2. Open Graph meta tags (og:title, og:price:amount, etc.)
  * 3. CSS selectors fallback from selectorsConfig
  */
-const extractProductData = (html, siteKey, config) => {
+const extractProductData = (html, siteKey, config, { pageUrl = "" } = {}) => {
   const $ = cheerio.load(html || "");
+
+  if (siteKey === "amazon") {
+    const amazonProduct = extractAmazonProductFromHtml(
+      html,
+      pageUrl
+    );
+    const css = extractFromCssSelectors($, siteKey, config);
+    return mapAmazonProduct(
+      amazonProduct,
+      {
+        specifications: css.specifications || {},
+        rating: css.rating,
+        reviewsCount: css.reviewsCount,
+      },
+      config?.defaultCategory || "General"
+    );
+  }
 
   const jsonLd = extractFromJsonLd($);
   const og = extractFromOpenGraph($);
