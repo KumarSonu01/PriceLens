@@ -8,7 +8,10 @@ const {
 } = require("../middlewares/authMiddleware");
 const authorizeRoles = require("../middlewares/roleMiddleware");
 const validate = require("../middlewares/validateMiddleware");
-const { scrapeRateLimiter } = require("../middlewares/rateLimitMiddleware");
+const {
+  importRateLimiter,
+  scrapeRateLimiter,
+} = require("../middlewares/rateLimitMiddleware");
 const { importUrlSchema } = require("../validators/adminValidator");
 const { objectIdParam } = require("../validators/commonValidator");
 
@@ -34,7 +37,7 @@ router.post(
   protect,
   authorizeRoles("admin"),
   requireMfaVerified,
-  scrapeRateLimiter,
+  importRateLimiter,
   validate(importUrlSchema),
   importFlipkartProduct
 );
@@ -44,7 +47,7 @@ router.post(
   protect,
   authorizeRoles("admin"),
   requireMfaVerified,
-  scrapeRateLimiter,
+  importRateLimiter,
   validate(importUrlSchema),
   importAmazonProduct
 );
@@ -54,7 +57,7 @@ router.post(
   protect,
   authorizeRoles("admin"),
   requireMfaVerified,
-  scrapeRateLimiter,
+  importRateLimiter,
   validate(importUrlSchema),
   importZeptoProduct
 );
@@ -64,7 +67,7 @@ router.post(
   protect,
   authorizeRoles("admin"),
   requireMfaVerified,
-  scrapeRateLimiter,
+  importRateLimiter,
   validate(importUrlSchema),
   importBlinkitProduct
 );

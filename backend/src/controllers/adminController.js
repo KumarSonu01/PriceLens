@@ -9,6 +9,31 @@ const findMatchingProduct = require("../utils/findMatchingProduct");
 const normalizeProduct = require("../utils/normalizeProduct");
 const { getScraper, scrapeBySource } = require("../services/scraperService");
 const { LISTING_SOURCES } = require("../constants/listingSources");
+const { redactSensitiveString } = require("../utils/logger");
+
+const SCRAPE_TIMEOUT_MS = 15 * 1000;
+
+const scrapeWithTimeout = (source, url, timeoutMs = SCRAPE_TIMEOUT_MS) => {
+  const controller = new AbortController();
+  let timeoutId;
+
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      const error = new Error("Product scraping timed out");
+      error.code = "SCRAPE_TIMEOUT";
+      reject(error);
+      controller.abort();
+    }, timeoutMs);
+  });
+
+  return Promise.race([
+    scrapeBySource(source, url, {
+      timeoutMs,
+      signal: controller.signal,
+    }),
+    timeoutPromise,
+  ]).finally(() => clearTimeout(timeoutId));
+};
 
 const getAdminStats = asyncHandler(async (req, res) => {
   const totalProducts = await Product.countDocuments();
@@ -32,15 +57,34 @@ const getAdminStats = asyncHandler(async (req, res) => {
   });
 });
 
-const importProductFromSource = async (source, req, res) => {
+const importProductFromSource = async (
+  source,
+  req,
+  res,
+  timeoutMs = SCRAPE_TIMEOUT_MS
+) => {
   const { url } = req.body;
 
   if (!url) {
-    res.status(400);
-    throw new Error("Product URL is required");
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_PRODUCT_URL",
+      message: "Product URL is required.",
+    });
   }
 
-  const scrapedData = await scrapeBySource(source, url);
+  let scrapedData;
+  try {
+    scrapedData = await scrapeWithTimeout(source, url, timeoutMs);
+  } catch (error) {
+    const scrapeError = new Error(
+      error instanceof Error ? error.message : String(error)
+    );
+    scrapeError.name = error?.name || "Error";
+    scrapeError.code =
+      error?.code === "SCRAPE_TIMEOUT" ? "SCRAPE_TIMEOUT" : "SCRAPE_FAILED";
+    throw scrapeError;
+  }
 
   const normalizedSpecs = normalizeProduct(scrapedData.specifications);
   const featuresText = (scrapedData.features || []).join(" ");
@@ -113,21 +157,48 @@ const importProductFromSource = async (source, req, res) => {
   });
 };
 
-const importFlipkartProduct = asyncHandler(async (req, res) =>
-  importProductFromSource(LISTING_SOURCES.FLIPKART, req, res)
-);
+const createImportHandler = (source, timeoutMs = SCRAPE_TIMEOUT_MS) =>
+  async (req, res) => {
+    try {
+      return await importProductFromSource(source, req, res, timeoutMs);
+    } catch (error) {
+      const failure =
+        error instanceof Error
+          ? error
+          : new Error(String(error || "Unknown import error"));
+      const code =
+        failure.code === "SCRAPE_TIMEOUT"
+          ? "SCRAPE_TIMEOUT"
+          : failure.code === "SCRAPE_FAILED"
+            ? "SCRAPE_FAILED"
+            : "IMPORT_FAILED";
+      const status = code === "SCRAPE_TIMEOUT" ? 504 : 503;
+      const message =
+        code === "SCRAPE_TIMEOUT"
+          ? "Product scraping timed out. Please try again."
+          : code === "SCRAPE_FAILED"
+            ? "Product scraping failed. Check the URL and try again."
+            : "Product import failed. Please try again.";
+      const safeMessage = redactSensitiveString(failure.message).replace(
+        /([?&](?:access_token|refresh_token|mfa_token|csrf_token|token|auth|api_key|key|session|sid)=)[^&\s]*/gi,
+        "$1[REDACTED]"
+      );
 
-const importAmazonProduct = asyncHandler(async (req, res) =>
-  importProductFromSource(LISTING_SOURCES.AMAZON, req, res)
-);
+      console.error("Admin product import failed", {
+        source,
+        code,
+        errorName: failure.name,
+        message: safeMessage,
+      });
 
-const importZeptoProduct = asyncHandler(async (req, res) =>
-  importProductFromSource(LISTING_SOURCES.ZEPTO, req, res)
-);
+      return res.status(status).json({ success: false, code, message });
+    }
+  };
 
-const importBlinkitProduct = asyncHandler(async (req, res) =>
-  importProductFromSource(LISTING_SOURCES.BLINKIT, req, res)
-);
+const importFlipkartProduct = createImportHandler(LISTING_SOURCES.FLIPKART);
+const importAmazonProduct = createImportHandler(LISTING_SOURCES.AMAZON);
+const importZeptoProduct = createImportHandler(LISTING_SOURCES.ZEPTO);
+const importBlinkitProduct = createImportHandler(LISTING_SOURCES.BLINKIT);
 
 const refreshProductPrice = asyncHandler(async (req, res) => {
   const product = await Product.findById(req.params.id);
@@ -190,6 +261,8 @@ const refreshProductPrice = asyncHandler(async (req, res) => {
 
 module.exports = {
   getAdminStats,
+  createImportHandler,
+  scrapeWithTimeout,
   importFlipkartProduct,
   importAmazonProduct,
   importZeptoProduct,

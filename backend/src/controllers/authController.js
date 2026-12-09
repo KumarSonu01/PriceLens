@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
+const MfaTotpReplay = require("../models/MfaTotpReplay");
 const asyncHandler = require("../middlewares/asyncHandler");
 const {
   generateToken,
@@ -27,7 +28,7 @@ const {
 } = require("../middlewares/csrfMiddleware");
 const {
   generateTotpSecret,
-  verifyTotpCode,
+  getMatchingTotpStep,
   buildOtpAuthUri,
   encryptSecret,
   decryptSecret,
@@ -48,6 +49,32 @@ const constantTimeCompareStrings = (a, b) => {
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+};
+
+const claimTotpStep = async (userId, step) => {
+  const updated = await MfaTotpReplay.updateOne(
+    {
+      _id: userId,
+      lastUsedStep: { $lt: step },
+    },
+    { $set: { lastUsedStep: step } }
+  );
+  if (updated.modifiedCount === 1 || updated.nModified === 1) {
+    return true;
+  }
+
+  try {
+    await MfaTotpReplay.create({ _id: userId, lastUsedStep: step });
+    return true;
+  } catch (error) {
+    if (error?.code === 11000) return false;
+    throw error;
+  }
+};
+
+const consumeTotpCode = async (user, secret, code) => {
+  const step = getMatchingTotpStep(secret, code);
+  return step !== null && claimTotpStep(user._id, step);
 };
 
 const getAuthCookieOptions = (maxAgeMs) => {
@@ -273,7 +300,7 @@ const verifyMfaLogin = asyncHandler(async (req, res) => {
   let verified = false;
   if (code) {
     const secret = decryptSecret(user.mfaSecret);
-    verified = verifyTotpCode(secret, code);
+    verified = await consumeTotpCode(user, secret, code);
   } else if (recoveryCode) {
     const consumed = consumeRecoveryCode(recoveryCode, user.mfaRecoveryCodes);
     if (consumed.matched) {
@@ -284,8 +311,10 @@ const verifyMfaLogin = asyncHandler(async (req, res) => {
   }
 
   if (!verified) {
-    res.status(401);
-    throw new Error("Invalid MFA verification code");
+    return res.status(401).json({
+      message: "Invalid MFA verification code",
+      code: "INVALID_MFA_CODE",
+    });
   }
 
   const session = await createSession({
@@ -333,7 +362,8 @@ const verifySetupMfa = asyncHandler(async (req, res) => {
   }
 
   const secret = decryptSecret(user.mfaPendingSecret);
-  if (!verifyTotpCode(secret, code)) {
+  const step = getMatchingTotpStep(secret, code);
+  if (step === null || !(await claimTotpStep(user._id, step))) {
     res.status(400);
     throw new Error("Invalid TOTP verification code");
   }
@@ -393,7 +423,11 @@ const disableMfa = asyncHandler(async (req, res) => {
 
   let verified = false;
   if (code && user.mfaSecret) {
-    verified = verifyTotpCode(decryptSecret(user.mfaSecret), code);
+    verified = await consumeTotpCode(
+      user,
+      decryptSecret(user.mfaSecret),
+      code
+    );
   } else if (recoveryCode) {
     const consumed = consumeRecoveryCode(recoveryCode, user.mfaRecoveryCodes);
     verified = consumed.matched;

@@ -95,12 +95,22 @@ const scrapeRateLimiter = createSlidingWindowLimiter({
   message: "Scraping rate limit exceeded. Please try again later.",
 });
 
+const importRateLimiter = createSlidingWindowLimiter({
+  keyPrefix: "import",
+  windowMs: 60 * 1000,
+  max: 10,
+  keyGenerator: (req) =>
+    req.user?._id?.toString() || req.ip || req.socket?.remoteAddress || "unknown",
+  message: "Import rate limit exceeded. Please try again later.",
+});
+
 const resetAllRateLimiters = () => {
   loginRateLimiter.reset();
   signupRateLimiter.reset();
   mfaRateLimiter.reset();
   passwordResetRateLimiter.reset();
   scrapeRateLimiter.reset();
+  importRateLimiter.reset();
 };
 
 module.exports = {
@@ -110,5 +120,6 @@ module.exports = {
   mfaRateLimiter,
   passwordResetRateLimiter,
   scrapeRateLimiter,
+  importRateLimiter,
   resetAllRateLimiters,
 };

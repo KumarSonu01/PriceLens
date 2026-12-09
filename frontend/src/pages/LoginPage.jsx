@@ -95,7 +95,11 @@ const LoginPage = () => {
       toast.success("MFA verified. Welcome back to PriceLens");
       navigateForUser(data);
     } catch (error) {
-      toast.error(error?.response?.data?.message || "Invalid MFA code");
+      const message =
+        error?.response?.data?.code === "INVALID_MFA_CODE"
+          ? "Invalid code, try again"
+          : error?.response?.data?.message || "Invalid MFA code";
+      toast.error(message);
     } finally {
       setLoading(false);
     }

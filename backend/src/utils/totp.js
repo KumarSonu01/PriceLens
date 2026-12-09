@@ -61,15 +61,21 @@ const generateTotpCode = (secret, timeMs = Date.now(), stepSeconds = 30) => {
   return String(binary % 1_000_000).padStart(6, "0");
 };
 
-const verifyTotpCode = (secret, code, { window = 1, timeMs = Date.now(), stepSeconds = 30 } = {}) => {
+const getMatchingTotpStep = (
+  secret,
+  code,
+  { window = 1, timeMs = Date.now(), stepSeconds = 30 } = {}
+) => {
   const normalized = String(code || "").replace(/\s+/g, "");
-  if (!/^\d{6}$/.test(normalized) || !secret) return false;
+  if (!/^\d{6}$/.test(normalized) || !secret) return null;
 
   const targetBuf = Buffer.from(normalized, "utf8");
+  const currentStep = Math.floor(timeMs / 1000 / stepSeconds);
   for (let drift = -window; drift <= window; drift++) {
+    const candidateStep = currentStep + drift;
     const candidate = generateTotpCode(
       secret,
-      timeMs + drift * stepSeconds * 1000,
+      candidateStep * stepSeconds * 1000,
       stepSeconds
     );
     const candidateBuf = Buffer.from(candidate, "utf8");
@@ -77,11 +83,14 @@ const verifyTotpCode = (secret, code, { window = 1, timeMs = Date.now(), stepSec
       candidateBuf.length === targetBuf.length &&
       crypto.timingSafeEqual(candidateBuf, targetBuf)
     ) {
-      return true;
+      return candidateStep;
     }
   }
-  return false;
+  return null;
 };
+
+const verifyTotpCode = (secret, code, options) =>
+  getMatchingTotpStep(secret, code, options) !== null;
 
 const buildOtpAuthUri = ({ secret, email, issuer = "PriceLens" }) => {
   const label = encodeURIComponent(`${issuer}:${email}`);
@@ -165,6 +174,7 @@ const consumeRecoveryCode = (code, hashedList = []) => {
 module.exports = {
   generateTotpSecret,
   generateTotpCode,
+  getMatchingTotpStep,
   verifyTotpCode,
   buildOtpAuthUri,
   encryptSecret,

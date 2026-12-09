@@ -13,13 +13,19 @@ const isPlaywrightFallbackEnabled = (options = {}) => {
   return process.env.SCRAPER_PLAYWRIGHT_FALLBACK === "true";
 };
 
-const fetchHtmlWithPlaywright = async (url, siteKey, siteConfig) => {
+const fetchHtmlWithPlaywright = async (
+  url,
+  siteKey,
+  siteConfig,
+  { timeoutMs = 60000, signal } = {}
+) => {
   await validateScraperUrl(url, siteConfig.allowedHosts, {
     source: siteConfig.source,
   });
 
   const browser = await chromium.launch({
     headless: true,
+    timeout: timeoutMs,
     args: [
       "--no-sandbox",
       "--disable-setuid-sandbox",
@@ -27,7 +33,16 @@ const fetchHtmlWithPlaywright = async (url, siteKey, siteConfig) => {
     ],
   });
 
+  const closeBrowserOnAbort = () => {
+    browser.close().catch(() => {});
+  };
+  signal?.addEventListener("abort", closeBrowserOnAbort, { once: true });
+
   try {
+    if (signal?.aborted) {
+      throw new Error("Product scraping aborted");
+    }
+
     const headers = buildBrowserHeaders(siteKey);
     const context = await browser.newContext({
       viewport: { width: 1366, height: 768 },
@@ -70,7 +85,7 @@ const fetchHtmlWithPlaywright = async (url, siteKey, siteConfig) => {
 
     const response = await page.goto(url, {
       waitUntil: "domcontentloaded",
-      timeout: 60000,
+      timeout: timeoutMs,
     });
 
     await page.waitForTimeout(3000);
@@ -113,6 +128,7 @@ const fetchHtmlWithPlaywright = async (url, siteKey, siteConfig) => {
       html,
     };
   } finally {
+    signal?.removeEventListener("abort", closeBrowserOnAbort);
     await browser.close();
   }
 };

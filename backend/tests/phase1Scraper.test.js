@@ -217,7 +217,7 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
         () =>
           scrapeFlipkartProduct.parseHtml("<html><body><div>Empty shell</div></body></html>", {
             url: "https://www.flipkart.com/empty/p/itm1",
-            finalUrl: "https://www.flipkart.com/empty/p/itm1",
+              finalUrl: "https://www.flipkart.com/empty/p/itm1?access_token=secret-value",
             httpStatus: 200,
           }),
         (err) => err instanceof ParseError && err.code === "PARSE_ERROR"
@@ -230,6 +230,7 @@ describe("Phase 1: Amazon & Flipkart scrapers", () => {
       assert.match(combinedLogs, /HTTP Status: 200/);
       assert.match(combinedLogs, /Final URL: https:\/\/www\.flipkart\.com\/empty\/p\/itm1/);
       assert.match(combinedLogs, /Body sample:/);
+      assert.doesNotMatch(combinedLogs, /secret-value/);
 
       // Development mode: SHOULD write debug HTML
       process.env.NODE_ENV = "development";

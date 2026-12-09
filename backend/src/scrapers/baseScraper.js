@@ -196,7 +196,8 @@ const createScraper = (siteKey) => {
     ) {
       const pwFn =
         options.fetchWithPlaywright ||
-        ((targetUrl) => fetchHtmlWithPlaywright(targetUrl, siteKey, config));
+        ((targetUrl) =>
+          fetchHtmlWithPlaywright(targetUrl, siteKey, config, options));
 
       const pwResult = await pwFn(url);
       httpStatus = pwResult.httpStatus;

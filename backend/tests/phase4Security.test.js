@@ -15,6 +15,7 @@ process.env.AVATAR_MAX_FILE_SIZE_BYTES = String(2 * 1024 * 1024);
 
 const app = require("../src/app");
 const User = require("../src/models/User");
+const MfaTotpReplay = require("../src/models/MfaTotpReplay");
 const PriceAlert = require("../src/models/PriceAlert");
 const Wishlist = require("../src/models/Wishlist");
 const Listing = require("../src/models/Listing");
@@ -25,6 +26,7 @@ const {
 } = require("../src/config/securityConfig");
 const {
   generateToken,
+  generateMfaChallengeToken,
   verifyAccessToken,
 } = require("../src/utils/generateToken");
 const {
@@ -35,6 +37,7 @@ const {
 const {
   generateTotpSecret,
   generateTotpCode,
+  getMatchingTotpStep,
   verifyTotpCode,
   generateRecoveryCodes,
   hashRecoveryCode,
@@ -46,6 +49,7 @@ const { SCRAPER_SELECTORS } = require("../src/scrapers/selectorsConfig");
 const { RedirectError } = require("../src/scrapers/scraperErrors");
 const {
   createSlidingWindowLimiter,
+  importRateLimiter,
   resetAllRateLimiters,
 } = require("../src/middlewares/rateLimitMiddleware");
 const { requireMfaVerified } = require("../src/middlewares/authMiddleware");
@@ -54,6 +58,12 @@ const { matchesMagicSignature } = require("../src/middlewares/uploadMiddleware")
 const { redactSensitiveString, redactSensitiveData } = require("../src/utils/logger");
 const { escapeHtml } = require("../src/utils/sanitize");
 const { verifyAndRehashPassword } = require("../src/controllers/authController");
+const {
+  createImportHandler,
+  scrapeWithTimeout,
+} = require("../src/controllers/adminController");
+const { SCRAPER_REGISTRY } = require("../src/services/scraperService");
+const { LISTING_SOURCES } = require("../src/constants/listingSources");
 
 const startTestServer = async (expressApp = app) => {
   const server = expressApp.listen(0, "127.0.0.1");
@@ -68,6 +78,8 @@ const startTestServer = async (expressApp = app) => {
 describe("Phase 4: Security verification suite", () => {
   const originalFindById = User.findById;
   const originalFindOne = User.findOne;
+  const originalReplayUpdateOne = MfaTotpReplay.updateOne;
+  const originalReplayCreate = MfaTotpReplay.create;
   const originalAlertFindById = PriceAlert.findById;
   const originalAlertFind = PriceAlert.find;
   const originalWishlistFindById = Wishlist.findById;
@@ -86,6 +98,8 @@ describe("Phase 4: Security verification suite", () => {
   afterEach(() => {
     User.findById = originalFindById;
     User.findOne = originalFindOne;
+    MfaTotpReplay.updateOne = originalReplayUpdateOne;
+    MfaTotpReplay.create = originalReplayCreate;
     PriceAlert.findById = originalAlertFindById;
     PriceAlert.find = originalAlertFind;
     Wishlist.findById = originalWishlistFindById;
@@ -243,6 +257,97 @@ describe("Phase 4: Security verification suite", () => {
       assert.ok(Number.isFinite(retryAfter) && retryAfter >= 1);
     } finally {
       await srv.close();
+    }
+  });
+
+  it("limits imports to ten requests per minute per user", async () => {
+    const express = require("express");
+    const testApp = express();
+    testApp.use((req, _res, next) => {
+      req.user = { _id: req.get("X-Test-User") };
+      next();
+    });
+    testApp.post("/import", importRateLimiter, (_req, res) => res.json({ ok: true }));
+
+    const srv = await startTestServer(testApp);
+    try {
+      let response;
+      for (let request = 0; request < 10; request++) {
+        response = await fetch(`${srv.baseUrl}/import`, {
+          method: "POST",
+          headers: { "X-Test-User": "admin-a" },
+        });
+        assert.equal(response.status, 200);
+      }
+
+      const limited = await fetch(`${srv.baseUrl}/import`, {
+        method: "POST",
+        headers: { "X-Test-User": "admin-a" },
+      });
+      assert.equal(limited.status, 429);
+      assert.ok(Number(limited.headers.get("retry-after")) >= 1);
+
+      const otherUser = await fetch(`${srv.baseUrl}/import`, {
+        method: "POST",
+        headers: { "X-Test-User": "admin-b" },
+      });
+      assert.equal(otherUser.status, 200);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("returns clear scrape errors instead of throwing from import handlers", async () => {
+    const entry = SCRAPER_REGISTRY.get("amazon");
+    const originalScraper = entry.scraper;
+    const request = {
+      body: { url: "https://www.amazon.in/dp/B0TEST" },
+    };
+    const responseFor = () => ({
+      statusCode: 200,
+      status(statusCode) {
+        this.statusCode = statusCode;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        return this;
+      },
+    });
+
+    try {
+      entry.scraper = async () => {
+        throw new Error("upstream scraper error");
+      };
+      const failed = responseFor();
+      await createImportHandler(LISTING_SOURCES.AMAZON)(
+        request,
+        failed,
+        (error) => {
+          throw error;
+        }
+      );
+      assert.equal(failed.statusCode, 503);
+      assert.equal(failed.body.code, "SCRAPE_FAILED");
+
+      entry.scraper = (_url, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), {
+            once: true,
+          });
+        });
+      const timedOut = responseFor();
+      await createImportHandler(LISTING_SOURCES.AMAZON, 5)(
+        request,
+        timedOut,
+        (error) => {
+          throw error;
+        }
+      );
+      assert.equal(timedOut.statusCode, 504);
+      assert.equal(timedOut.body.code, "SCRAPE_TIMEOUT");
+    } finally {
+      entry.scraper = originalScraper;
     }
   });
 
@@ -627,6 +732,20 @@ describe("Phase 4: Security verification suite", () => {
         "http://localhost:5173"
       );
       assert.equal(okRes.headers.get("access-control-allow-credentials"), "true");
+      assert.match(
+        okRes.headers.get("content-security-policy"),
+        /media-src 'self' data:/
+      );
+      const vercelConfig = JSON.parse(
+        await fs.readFile(
+          path.join(__dirname, "../../frontend/vercel.json"),
+          "utf8"
+        )
+      );
+      const frontendCsp = vercelConfig.headers[0].headers.find(
+        ({ key }) => key === "Content-Security-Policy"
+      ).value;
+      assert.match(frontendCsp, /media-src 'self' data:/);
     } finally {
       await srv.close();
     }
@@ -821,6 +940,7 @@ describe("Phase 4: Security verification suite", () => {
       userId: adminId,
       mfaVerified: false,
     });
+
     const unverifiedToken = generateToken(adminId, {
       sid: unverifiedSession.sid,
       role: "admin",
@@ -872,6 +992,91 @@ describe("Phase 4: Security verification suite", () => {
         headers: { Cookie: `pricelens_access=${verifiedToken}` },
       });
       assert.equal(allowed.status, 200);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("accepts TOTP codes within one step and rejects reused login codes", async () => {
+    const userId = "507f1f77bcf86cd799439088";
+    const secret = generateTotpSecret();
+    const now = Date.now();
+    const currentStep = Math.floor(now / 30_000);
+
+    for (const drift of [-1, 0, 1]) {
+      const step = currentStep + drift;
+      const code = generateTotpCode(secret, step * 30_000);
+      assert.equal(
+        getMatchingTotpStep(secret, code, { timeMs: currentStep * 30_000 }),
+        step
+      );
+    }
+
+    let lastUsedStep = null;
+    const user = {
+      _id: userId,
+      role: "buyer",
+      mfaEnabled: true,
+      mfaSecret: secret,
+      mfaRecoveryCodes: [],
+    };
+    User.findById = () => ({ select: async () => user });
+    MfaTotpReplay.updateOne = async (filter, update) => {
+      if (
+        lastUsedStep === null ||
+        lastUsedStep >= filter.lastUsedStep.$lt
+      ) {
+        return { modifiedCount: 0 };
+      }
+      lastUsedStep = update.$set.lastUsedStep;
+      return { modifiedCount: 1 };
+    };
+    MfaTotpReplay.create = async (document) => {
+      if (lastUsedStep !== null) {
+        const duplicate = new Error("Duplicate replay record");
+        duplicate.code = 11000;
+        throw duplicate;
+      }
+      lastUsedStep = document.lastUsedStep;
+      return document;
+    };
+
+    const challenge = generateMfaChallengeToken(userId);
+    const code = generateTotpCode(secret);
+    const srv = await startTestServer();
+    try {
+      let invalidCode;
+      for (let candidate = 0; candidate < 1_000_000; candidate++) {
+        const value = String(candidate).padStart(6, "0");
+        if (!verifyTotpCode(secret, value)) {
+          invalidCode = value;
+          break;
+        }
+      }
+
+      const verify = (verificationCode) =>
+        fetch(`${srv.baseUrl}/api/auth/mfa/verify-login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mfaToken: challenge, code: verificationCode }),
+        });
+
+      const invalid = await verify(invalidCode);
+      assert.equal(invalid.status, 401);
+      assert.deepEqual(await invalid.json(), {
+        message: "Invalid MFA verification code",
+        code: "INVALID_MFA_CODE",
+      });
+
+      const accepted = await verify(code);
+      assert.equal(accepted.status, 200);
+
+      const replayed = await verify(code);
+      assert.equal(replayed.status, 401);
+      assert.deepEqual(await replayed.json(), {
+        message: "Invalid MFA verification code",
+        code: "INVALID_MFA_CODE",
+      });
     } finally {
       await srv.close();
     }

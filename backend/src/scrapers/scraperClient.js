@@ -204,7 +204,13 @@ const fetchHtmlWithSession = async (
   url,
   siteKey,
   siteConfig,
-  { timeoutMs = 20000, maxRedirects = 5, fetchImpl = fetch, dnsLookup } = {}
+  {
+    timeoutMs = 20000,
+    maxRedirects = 5,
+    fetchImpl = fetch,
+    dnsLookup,
+    signal,
+  } = {}
 ) => {
   const validateTarget = async (targetUrl) => {
     const isRealFetch = fetchImpl === fetch;
@@ -239,6 +245,12 @@ const fetchHtmlWithSession = async (
     await validateTarget(currentUrl);
 
     const controller = new AbortController();
+    const abortFromCaller = () => controller.abort();
+    if (signal?.aborted) {
+      controller.abort();
+    } else {
+      signal?.addEventListener("abort", abortFromCaller, { once: true });
+    }
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     let response;
@@ -252,6 +264,7 @@ const fetchHtmlWithSession = async (
       });
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abortFromCaller);
     }
 
     storeCookiesFromHeaders(siteKey, response.headers);

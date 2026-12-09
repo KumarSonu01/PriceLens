@@ -12,6 +12,7 @@ const securityHeaders = (req, res, next) => {
       "font-src 'self' https://fonts.gstatic.com",
       imgSrc,
       connectSrc,
+      "media-src 'self' data:",
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",

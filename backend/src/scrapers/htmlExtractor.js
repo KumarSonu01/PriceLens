@@ -564,16 +564,28 @@ const logAndSaveDebug = ({
   reason,
   debugDir = DEBUG_DIR,
 }) => {
-  const sample = String(html || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 800);
+  const safeUrl = (value) => {
+    try {
+      const parsed = new URL(String(value));
+      parsed.username = "";
+      parsed.password = "";
+      parsed.search = "";
+      parsed.hash = "";
+      return parsed.toString();
+    } catch {
+      return "[invalid URL]";
+    }
+  };
+  const safeReason = String(reason || "").replace(
+    /https?:\/\/[^\s)]+/g,
+    (value) => safeUrl(value)
+  );
 
-  console.error(`[Scraper:${source}] ${reason}`);
-  console.error(`[Scraper:${source}] Request URL: ${url}`);
-  console.error(`[Scraper:${source}] Final URL: ${finalUrl || url}`);
+  console.error(`[Scraper:${source}] ${safeReason}`);
+  console.error(`[Scraper:${source}] Request URL: ${safeUrl(url)}`);
+  console.error(`[Scraper:${source}] Final URL: ${safeUrl(finalUrl || url)}`);
   console.error(`[Scraper:${source}] HTTP Status: ${httpStatus ?? "unknown"}`);
-  console.error(`[Scraper:${source}] Body sample: ${sample || "<empty>"}`);
+  console.error(`[Scraper:${source}] Body sample: [omitted]`);
 
   if (process.env.NODE_ENV === "development" && html) {
     try {
