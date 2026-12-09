@@ -40,6 +40,7 @@ const { notFound, errorHandler } = require("./middlewares/errorMiddleware");
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
 // ==========================================

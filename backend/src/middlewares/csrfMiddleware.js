@@ -6,15 +6,20 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const generateCsrfToken = () => crypto.randomBytes(32).toString("hex");
 
-const getCsrfCookieOptions = () => {
+const getCsrfCookieOptions = (includeMaxAge = true) => {
   const isProd = process.env.NODE_ENV === "production";
-  return {
-    httpOnly: false,
+  const options = {
+    httpOnly: true,
     secure: isProd,
     sameSite: isProd ? "none" : "lax",
     path: "/",
-    maxAge: 24 * 60 * 60 * 1000,
   };
+
+  if (includeMaxAge) {
+    options.maxAge = 24 * 60 * 60 * 1000;
+  }
+
+  return options;
 };
 
 const setCsrfCookie = (res, token = generateCsrfToken()) => {

@@ -23,6 +23,7 @@ const {
 const {
   CSRF_COOKIE_NAME,
   setCsrfCookie,
+  getCsrfCookieOptions,
 } = require("../middlewares/csrfMiddleware");
 const {
   generateTotpSecret,
@@ -51,13 +52,18 @@ const constantTimeCompareStrings = (a, b) => {
 
 const getAuthCookieOptions = (maxAgeMs) => {
   const isProd = process.env.NODE_ENV === "production";
-  return {
+  const options = {
     httpOnly: true,
     secure: isProd,
-    sameSite: "lax",
+    sameSite: isProd ? "none" : "lax",
     path: "/",
-    maxAge: maxAgeMs,
   };
+
+  if (maxAgeMs !== undefined) {
+    options.maxAge = maxAgeMs;
+  }
+
+  return options;
 };
 
 const issueSessionCookies = (res, user, session) => {
@@ -84,16 +90,10 @@ const issueSessionCookies = (res, user, session) => {
 };
 
 const clearSessionCookies = (res) => {
-  const isProd = process.env.NODE_ENV === "production";
-  const base = {
-    secure: isProd,
-    sameSite: isProd ? "none" : "lax",
-    path: "/",
-  };
-  res.clearCookie(ACCESS_COOKIE_NAME, { ...base, httpOnly: true });
-  res.clearCookie(REFRESH_COOKIE_NAME, { ...base, httpOnly: true });
-  res.clearCookie(REFRESH_SID_COOKIE_NAME, { ...base, httpOnly: true });
-  res.clearCookie(CSRF_COOKIE_NAME, { ...base, httpOnly: false });
+  res.clearCookie(ACCESS_COOKIE_NAME, getAuthCookieOptions());
+  res.clearCookie(REFRESH_COOKIE_NAME, getAuthCookieOptions());
+  res.clearCookie(REFRESH_SID_COOKIE_NAME, getAuthCookieOptions());
+  res.clearCookie(CSRF_COOKIE_NAME, getCsrfCookieOptions(false));
 };
 
 const formatUserResponse = (user) => ({

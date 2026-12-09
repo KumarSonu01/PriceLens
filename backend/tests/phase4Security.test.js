@@ -67,6 +67,7 @@ const startTestServer = async (expressApp = app) => {
 
 describe("Phase 4: Security verification suite", () => {
   const originalFindById = User.findById;
+  const originalFindOne = User.findOne;
   const originalAlertFindById = PriceAlert.findById;
   const originalAlertFind = PriceAlert.find;
   const originalWishlistFindById = Wishlist.findById;
@@ -84,6 +85,7 @@ describe("Phase 4: Security verification suite", () => {
 
   afterEach(() => {
     User.findById = originalFindById;
+    User.findOne = originalFindOne;
     PriceAlert.findById = originalAlertFindById;
     PriceAlert.find = originalAlertFind;
     Wishlist.findById = originalWishlistFindById;
@@ -321,7 +323,7 @@ describe("Phase 4: Security verification suite", () => {
     }
   });
 
-  it("issues the CSRF token in a readable double-submit cookie", async () => {
+  it("returns the CSRF token with an HttpOnly double-submit cookie", async () => {
     const srv = await startTestServer();
     try {
       const response = await fetch(`${srv.baseUrl}/api/auth/csrf-token`);
@@ -332,10 +334,83 @@ describe("Phase 4: Security verification suite", () => {
       assert.ok(csrfToken);
       assert.ok(setCookie.includes(`pricelens_csrf=${csrfToken}`));
       assert.match(setCookie, /SameSite=Lax/i);
-      assert.doesNotMatch(setCookie, /HttpOnly/i);
+      assert.match(setCookie, /HttpOnly/i);
+      assert.doesNotMatch(setCookie, /Secure/i);
     } finally {
       await srv.close();
     }
+  });
+
+  it("sets cross-site production cookies and clears them with matching options", async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+
+    const user = {
+      _id: "507f1f77bcf86cd799439011",
+      name: "Cookie Test User",
+      email: "cookie-test@example.com",
+      role: "buyer",
+      mfaEnabled: false,
+      password: "cookie-test-password",
+      save: async () => {},
+    };
+    User.findOne = async () => user;
+
+    const srv = await startTestServer();
+    const getCookies = (response) =>
+      (response.headers.get("set-cookie") || "").split(/,(?=\s*pricelens_)/);
+    const assertCookieOptions = (cookies, cookieName) => {
+      const cookie = cookies.find((value) =>
+        value.trimStart().startsWith(`${cookieName}=`)
+      );
+      assert.ok(cookie, `Expected ${cookieName} cookie`);
+      assert.match(cookie, /;\s*Path=\//i);
+      assert.match(cookie, /;\s*HttpOnly/i);
+      assert.match(cookie, /;\s*Secure/i);
+      assert.match(cookie, /;\s*SameSite=None/i);
+    };
+
+    try {
+      const login = await fetch(`${srv.baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: user.email,
+          password: "cookie-test-password",
+        }),
+      });
+      assert.equal(login.status, 200);
+      const loginCookies = getCookies(login);
+      for (const cookieName of [
+        "pricelens_access",
+        "pricelens_refresh",
+        "pricelens_sid",
+        "pricelens_csrf",
+      ]) {
+        assertCookieOptions(loginCookies, cookieName);
+      }
+
+      const logout = await fetch(`${srv.baseUrl}/api/auth/logout`, {
+        method: "POST",
+      });
+      assert.equal(logout.status, 200);
+      const clearedCookies = getCookies(logout);
+      for (const cookieName of [
+        "pricelens_access",
+        "pricelens_refresh",
+        "pricelens_sid",
+        "pricelens_csrf",
+      ]) {
+        assertCookieOptions(clearedCookies, cookieName);
+      }
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv;
+      await srv.close();
+    }
+  });
+
+  it("trusts the Render reverse proxy", () => {
+    assert.equal(app.get("trust proxy"), 1);
   });
 
   it("validates and serves owned avatars, replaces old files, and reports upload errors", async () => {

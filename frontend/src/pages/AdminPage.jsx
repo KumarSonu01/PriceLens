@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useSelector } from "react-redux";
 import {
   PackagePlus,
   DownloadCloud,
@@ -20,6 +21,7 @@ import ErrorState from "../components/ui/ErrorState";
 
 const AdminPage = () => {
   const navigate = useNavigate();
+  const { userInfo, authChecked } = useSelector((state) => state.auth);
 
   const [stats, setStats] = useState({
     totalProducts: 0,
@@ -35,7 +37,7 @@ const AdminPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -47,11 +49,16 @@ const AdminPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchStats();
-  }, []);
+    if (!authChecked) return;
+    if (userInfo?.role === "admin") {
+      fetchStats();
+    } else {
+      setLoading(false);
+    }
+  }, [authChecked, fetchStats, userInfo?.role]);
 
   const totalAlerts = stats.totalAlerts || (stats.activeAlerts + stats.triggeredAlerts) || 0;
   const activePercent = totalAlerts > 0 ? Math.round((stats.activeAlerts / totalAlerts) * 100) : 0;
