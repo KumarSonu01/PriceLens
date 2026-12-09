@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { getAllowedOrigins } = require("../config/securityConfig");
 
 const CSRF_COOKIE_NAME = "pricelens_csrf";
 const CSRF_HEADER_NAME = "x-csrf-token";
@@ -37,6 +38,30 @@ const constantTimeEqual = (a, b) => {
 
 const csrfProtection = (req, res, next) => {
   if (SAFE_METHODS.has(req.method)) {
+    return next();
+  }
+
+  const isRefreshRequest =
+    req.method === "POST" &&
+    req.originalUrl.split("?")[0] === "/api/auth/refresh";
+  if (isRefreshRequest) {
+    const refreshToken = req.cookies?.pricelens_refresh;
+    const origin = req.get("Origin");
+    const isCrossSiteWithoutOrigin =
+      !origin && req.get("Sec-Fetch-Site") === "cross-site";
+
+    if (
+      !refreshToken ||
+      isCrossSiteWithoutOrigin ||
+      (origin && !getAllowedOrigins().includes(origin))
+    ) {
+      return res.status(401).json({
+        success: false,
+        code: "REFRESH_INVALID",
+        message: "Refresh session is missing, invalid, or expired.",
+      });
+    }
+
     return next();
   }
 

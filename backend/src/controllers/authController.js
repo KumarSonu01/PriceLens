@@ -455,22 +455,57 @@ const refreshSession = asyncHandler(async (req, res) => {
   const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
 
   if (!sid || !refreshToken) {
-    res.status(401);
-    throw new Error("Missing refresh session");
+    return res.status(401).json({
+      success: false,
+      code: "REFRESH_INVALID",
+      message: "Refresh session is missing, invalid, or expired.",
+    });
   }
 
-  const rotated = await rotateRefreshToken(sid, refreshToken);
+  let rotated;
+  try {
+    rotated = await rotateRefreshToken(sid, refreshToken);
+  } catch (error) {
+    console.error("Refresh session validation failed", {
+      errorName: error?.name || "Error",
+    });
+    return res.status(503).json({
+      success: false,
+      code: "REFRESH_UNAVAILABLE",
+      message: "Session refresh is temporarily unavailable.",
+    });
+  }
+
   if (!rotated.valid) {
     clearSessionCookies(res);
-    res.status(401);
-    throw new Error(rotated.reason || "Session expired");
+    return res.status(401).json({
+      success: false,
+      code: "REFRESH_INVALID",
+      message: "Refresh session is invalid or expired.",
+    });
   }
 
-  const user = await User.findById(rotated.session.user).select("-password");
+  let user;
+  try {
+    user = await User.findById(rotated.session.user).select("-password");
+  } catch (error) {
+    console.error("Refresh user lookup failed", {
+      errorName: error?.name || "Error",
+    });
+    return res.status(503).json({
+      success: false,
+      code: "REFRESH_UNAVAILABLE",
+      message: "Session refresh is temporarily unavailable.",
+    });
+  }
+
   if (!user) {
     clearSessionCookies(res);
-    res.status(401);
-    throw new Error("User not found");
+    return res.status(401).json({
+      success: false,
+      code: "REFRESH_INVALID",
+      message: "Refresh session is invalid or expired.",
+    });
   }
 
   issueSessionCookies(res, user, {

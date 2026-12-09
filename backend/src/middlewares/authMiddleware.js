@@ -21,6 +21,7 @@ const protect = async (req, res, next) => {
   if (!token) {
     return res.status(401).json({
       message: "Not authorized, no token",
+      code: "AUTH_REQUIRED",
     });
   }
 
@@ -32,6 +33,7 @@ const protect = async (req, res, next) => {
       if (!sessionCheck.valid) {
         return res.status(401).json({
           message: sessionCheck.reason || "Session expired",
+          code: "AUTH_SESSION_INVALID",
         });
       }
       req.sessionId = decoded.sid;
@@ -39,6 +41,7 @@ const protect = async (req, res, next) => {
     } else {
       return res.status(401).json({
         message: "Not authorized, invalid session",
+        code: "AUTH_SESSION_INVALID",
       });
     }
 
@@ -46,6 +49,7 @@ const protect = async (req, res, next) => {
     if (!user) {
       return res.status(401).json({
         message: "User not found",
+        code: "AUTH_USER_NOT_FOUND",
       });
     }
 
@@ -55,6 +59,7 @@ const protect = async (req, res, next) => {
   } catch {
     return res.status(401).json({
       message: "Not authorized, token failed",
+      code: "AUTH_INVALID",
     });
   }
 };

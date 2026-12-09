@@ -1,4 +1,3 @@
-const { chromium } = require("playwright");
 const {
   getSessionCookieObjects,
   setSessionCookiesFromPlaywright,
@@ -23,15 +22,33 @@ const fetchHtmlWithPlaywright = async (
     source: siteConfig.source,
   });
 
-  const browser = await chromium.launch({
-    headless: true,
-    timeout: timeoutMs,
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-    ],
-  });
+  let chromium;
+  try {
+    ({ chromium } = require("playwright"));
+  } catch (cause) {
+    const error = new Error("Playwright browser is unavailable");
+    error.code = "BROWSER_UNAVAILABLE";
+    error.cause = cause;
+    throw error;
+  }
+
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      timeout: timeoutMs,
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+      ],
+    });
+  } catch (cause) {
+    const error = new Error("Playwright browser is unavailable");
+    error.code = "BROWSER_UNAVAILABLE";
+    error.cause = cause;
+    throw error;
+  }
 
   const closeBrowserOnAbort = () => {
     browser.close().catch(() => {});

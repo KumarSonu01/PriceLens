@@ -6,11 +6,10 @@ const authorizeRoles =
       next
     ) => {
       if (!req.user) {
-        res.status(401);
-
-        throw new Error(
-          "User not found"
-        );
+        return res.status(401).json({
+          message: "Authentication is required",
+          code: "AUTH_REQUIRED",
+        });
       }
 
       if (
@@ -18,11 +17,10 @@ const authorizeRoles =
           req.user.role
         )
       ) {
-        res.status(403);
-
-        throw new Error(
-          "Access denied"
-        );
+        return res.status(403).json({
+          message: "Administrator access is required",
+          code: "ADMIN_REQUIRED",
+        });
       }
 
       next();

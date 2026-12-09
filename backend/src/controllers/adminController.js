@@ -9,7 +9,6 @@ const findMatchingProduct = require("../utils/findMatchingProduct");
 const normalizeProduct = require("../utils/normalizeProduct");
 const { getScraper, scrapeBySource } = require("../services/scraperService");
 const { LISTING_SOURCES } = require("../constants/listingSources");
-const { redactSensitiveString } = require("../utils/logger");
 
 const SCRAPE_TIMEOUT_MS = 15 * 1000;
 
@@ -81,8 +80,21 @@ const importProductFromSource = async (
       error instanceof Error ? error.message : String(error)
     );
     scrapeError.name = error?.name || "Error";
-    scrapeError.code =
-      error?.code === "SCRAPE_TIMEOUT" ? "SCRAPE_TIMEOUT" : "SCRAPE_FAILED";
+    if (error?.code === "SCRAPE_TIMEOUT") {
+      scrapeError.code = "SCRAPE_TIMEOUT";
+    } else if (error?.code === "BROWSER_UNAVAILABLE") {
+      scrapeError.code = "BROWSER_UNAVAILABLE";
+    } else if (
+      error?.code === "BOT_CHALLENGE" ||
+      error?.code === "SCRAPE_BLOCKED"
+    ) {
+      scrapeError.code = "SCRAPE_BLOCKED";
+    } else {
+      scrapeError.code = "SCRAPE_FAILED";
+    }
+    if (Number.isInteger(error?.httpStatus)) {
+      scrapeError.httpStatus = error.httpStatus;
+    }
     throw scrapeError;
   }
 
@@ -159,6 +171,7 @@ const importProductFromSource = async (
 
 const createImportHandler = (source, timeoutMs = SCRAPE_TIMEOUT_MS) =>
   async (req, res) => {
+    const startedAt = Date.now();
     try {
       return await importProductFromSource(source, req, res, timeoutMs);
     } catch (error) {
@@ -166,29 +179,36 @@ const createImportHandler = (source, timeoutMs = SCRAPE_TIMEOUT_MS) =>
         error instanceof Error
           ? error
           : new Error(String(error || "Unknown import error"));
-      const code =
-        failure.code === "SCRAPE_TIMEOUT"
-          ? "SCRAPE_TIMEOUT"
-          : failure.code === "SCRAPE_FAILED"
-            ? "SCRAPE_FAILED"
-            : "IMPORT_FAILED";
-      const status = code === "SCRAPE_TIMEOUT" ? 504 : 503;
-      const message =
-        code === "SCRAPE_TIMEOUT"
-          ? "Product scraping timed out. Please try again."
-          : code === "SCRAPE_FAILED"
-            ? "Product scraping failed. Check the URL and try again."
-            : "Product import failed. Please try again.";
-      const safeMessage = redactSensitiveString(failure.message).replace(
-        /([?&](?:access_token|refresh_token|mfa_token|csrf_token|token|auth|api_key|key|session|sid)=)[^&\s]*/gi,
-        "$1[REDACTED]"
-      );
+      const code = [
+        "SCRAPE_TIMEOUT",
+        "SCRAPE_BLOCKED",
+        "BROWSER_UNAVAILABLE",
+        "SCRAPE_FAILED",
+      ].includes(failure.code)
+        ? failure.code
+        : "IMPORT_FAILED";
+      let status = 503;
+      let message = "Product import failed. Please try again.";
+      if (code === "SCRAPE_TIMEOUT") {
+        status = 504;
+        message = "Product scraping timed out. Please try again.";
+      } else if (code === "SCRAPE_BLOCKED") {
+        message = "The retailer blocked this request. Please try again later.";
+      } else if (code === "BROWSER_UNAVAILABLE") {
+        message = "The scraper browser is unavailable on the server.";
+      } else if (code === "SCRAPE_FAILED") {
+        status = 502;
+        message = "Product scraping failed. Check the URL and try again.";
+      }
 
       console.error("Admin product import failed", {
-        source,
+        site: source,
         code,
         errorName: failure.name,
-        message: safeMessage,
+        durationMs: Date.now() - startedAt,
+        ...(Number.isInteger(failure.httpStatus)
+          ? { upstreamStatus: failure.httpStatus }
+          : {}),
       });
 
       return res.status(status).json({ success: false, code, message });

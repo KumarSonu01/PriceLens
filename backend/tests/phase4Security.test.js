@@ -300,6 +300,9 @@ describe("Phase 4: Security verification suite", () => {
   it("returns clear scrape errors instead of throwing from import handlers", async () => {
     const entry = SCRAPER_REGISTRY.get("amazon");
     const originalScraper = entry.scraper;
+    const originalConsoleError = console.error;
+    const logs = [];
+    console.error = (...args) => logs.push(args);
     const request = {
       body: { url: "https://www.amazon.in/dp/B0TEST" },
     };
@@ -327,8 +330,43 @@ describe("Phase 4: Security verification suite", () => {
           throw error;
         }
       );
-      assert.equal(failed.statusCode, 503);
+      assert.equal(failed.statusCode, 502);
       assert.equal(failed.body.code, "SCRAPE_FAILED");
+      assert.deepEqual(logs.at(-1)[1].site, LISTING_SOURCES.AMAZON);
+      assert.equal(logs.at(-1)[1].code, "SCRAPE_FAILED");
+      assert.ok(Number.isInteger(logs.at(-1)[1].durationMs));
+
+      entry.scraper = async () => {
+        const error = new Error("blocked by retailer");
+        error.code = "BOT_CHALLENGE";
+        throw error;
+      };
+      const blocked = responseFor();
+      await createImportHandler(LISTING_SOURCES.AMAZON)(
+        request,
+        blocked,
+        (error) => {
+          throw error;
+        }
+      );
+      assert.equal(blocked.statusCode, 503);
+      assert.equal(blocked.body.code, "SCRAPE_BLOCKED");
+
+      entry.scraper = async () => {
+        const error = new Error("browser missing");
+        error.code = "BROWSER_UNAVAILABLE";
+        throw error;
+      };
+      const browserUnavailable = responseFor();
+      await createImportHandler(LISTING_SOURCES.AMAZON)(
+        request,
+        browserUnavailable,
+        (error) => {
+          throw error;
+        }
+      );
+      assert.equal(browserUnavailable.statusCode, 503);
+      assert.equal(browserUnavailable.body.code, "BROWSER_UNAVAILABLE");
 
       entry.scraper = (_url, { signal }) =>
         new Promise((_resolve, reject) => {
@@ -348,6 +386,114 @@ describe("Phase 4: Security verification suite", () => {
       assert.equal(timedOut.body.code, "SCRAPE_TIMEOUT");
     } finally {
       entry.scraper = originalScraper;
+      console.error = originalConsoleError;
+    }
+  });
+
+  it("refreshes with a valid refresh cookie without a CSRF header", async () => {
+    const userId = "507f1f77bcf86cd799439011";
+    const session = await createSession({ userId, mfaVerified: false });
+    User.findById = () => ({
+      select: async () => ({
+        _id: userId,
+        name: "Buyer A",
+        email: "buyera@example.com",
+        role: "buyer",
+        mfaEnabled: false,
+      }),
+    });
+
+    const srv = await startTestServer();
+    try {
+      const cookie = `pricelens_refresh=${session.refreshToken}; pricelens_sid=${session.sid}`;
+      const rejectedOrigin = await fetch(`${srv.baseUrl}/api/auth/refresh`, {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Origin: "https://untrusted.example.net",
+        },
+      });
+      assert.equal(rejectedOrigin.status, 401);
+      assert.equal((await rejectedOrigin.json()).code, "REFRESH_INVALID");
+
+      const refreshed = await fetch(`${srv.baseUrl}/api/auth/refresh`, {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Origin: "http://localhost:5173",
+        },
+      });
+      assert.equal(refreshed.status, 200);
+      assert.equal((await refreshed.json())._id, userId);
+      assert.match(refreshed.headers.get("set-cookie") || "", /pricelens_access=/);
+
+      const replayedRefresh = await fetch(
+        `${srv.baseUrl}/api/auth/refresh`,
+        {
+          method: "POST",
+          headers: {
+            Cookie: cookie,
+            Origin: "http://localhost:5173",
+          },
+        }
+      );
+      assert.equal(replayedRefresh.status, 401);
+      assert.equal((await replayedRefresh.json()).code, "REFRESH_INVALID");
+
+      const missingSession = await fetch(`${srv.baseUrl}/api/auth/refresh`, {
+        method: "POST",
+      });
+      assert.equal(missingSession.status, 401);
+      assert.deepEqual(await missingSession.json(), {
+        success: false,
+        code: "REFRESH_INVALID",
+        message: "Refresh session is missing, invalid, or expired.",
+      });
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("runs auth and admin checks before import validation and scraping", async () => {
+    const userId = "507f1f77bcf86cd799439011";
+    const session = await createSession({ userId, mfaVerified: false });
+    const accessToken = generateToken(userId, {
+      sid: session.sid,
+      role: "buyer",
+      mfaVerified: false,
+    });
+    User.findById = () => ({
+      select: async () => ({
+        _id: userId,
+        name: "Buyer A",
+        email: "buyera@example.com",
+        role: "buyer",
+        mfaEnabled: false,
+      }),
+    });
+
+    const srv = await startTestServer();
+    try {
+      const unauthenticated = await fetch(
+        `${srv.baseUrl}/api/admin/import/amazon`,
+        { method: "POST" }
+      );
+      assert.equal(unauthenticated.status, 401);
+      assert.equal((await unauthenticated.json()).code, "AUTH_REQUIRED");
+
+      const nonAdmin = await fetch(`${srv.baseUrl}/api/admin/import/amazon`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `pricelens_access=${accessToken}; pricelens_csrf=validtoken123`,
+          "X-CSRF-Token": "validtoken123",
+        },
+        body: JSON.stringify({ url: "https://www.amazon.in/dp/B0TEST" }),
+      });
+      assert.equal(nonAdmin.status, 403);
+      assert.equal((await nonAdmin.json()).code, "ADMIN_REQUIRED");
+    } finally {
+      await srv.close();
     }
   });
 
