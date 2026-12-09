@@ -96,12 +96,16 @@ const AdminListingsPage = () => {
       const isZepto =
         listing?.source?.toLowerCase() === "zepto" ||
         sellerName.toLowerCase().includes("zepto");
-      const isLocal = !isAmazon && !isFlipkart && !isZepto;
+      const isBlinkit =
+        listing?.source?.toLowerCase() === "blinkit" ||
+        sellerName.toLowerCase().includes("blinkit");
+      const isLocal = !isAmazon && !isFlipkart && !isZepto && !isBlinkit;
 
       let matchesSource = true;
       if (sourceFilter === "Amazon") matchesSource = isAmazon;
       else if (sourceFilter === "Flipkart") matchesSource = isFlipkart;
       else if (sourceFilter === "Zepto") matchesSource = isZepto;
+      else if (sourceFilter === "Blinkit") matchesSource = isBlinkit;
       else if (sourceFilter === "Local") matchesSource = isLocal;
 
       let matchesStock = true;
@@ -157,12 +161,12 @@ const AdminListingsPage = () => {
       header: "Merchant / Source",
       render: (row) => {
         const sourceName = row?.source || row?.seller?.shopName || row?.seller?.name || "Local Seller";
-        const isStandardPlatform = ["amazon", "flipkart", "zepto"].some((p) =>
+        const isStandardPlatform = ["amazon", "flipkart", "zepto", "blinkit"].some((p) =>
           sourceName.toLowerCase().includes(p)
         );
 
         if (isStandardPlatform) {
-          return <PlatformBadge platform={sourceName} />;
+          return <PlatformBadge source={sourceName} />;
         }
 
         return (
@@ -301,6 +305,7 @@ const AdminListingsPage = () => {
               <option value="Amazon">Amazon.in</option>
               <option value="Flipkart">Flipkart</option>
               <option value="Zepto">Zepto</option>
+              <option value="Blinkit">Blinkit</option>
               <option value="Local">Local Sellers</option>
             </Select>
           </div>

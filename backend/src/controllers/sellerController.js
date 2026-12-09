@@ -53,12 +53,14 @@ const createSellerProfile =
      * local_seller
      * admin
      */
-    await User.findByIdAndUpdate(
-      req.user._id,
-      {
-        role: "local_seller",
-      }
-    );
+    if (req.user.role !== "admin") {
+      await User.findByIdAndUpdate(
+        req.user._id,
+        {
+          role: "local_seller",
+        }
+      );
+    }
 
     res.status(201).json(
       seller

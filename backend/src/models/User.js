@@ -38,6 +38,16 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    avatarFileName: {
+      type: String,
+      default: "",
+      select: false,
+    },
+    avatarMimeType: {
+      type: String,
+      default: "",
+      select: false,
+    },
 
     shopName: {
       type: String,
@@ -71,6 +81,29 @@ const userSchema = new mongoose.Schema(
     isVerified: {
       type: Boolean,
       default: false,
+    },
+
+    mfaEnabled: {
+      type: Boolean,
+      default: false,
+    },
+
+    mfaSecret: {
+      type: String,
+      default: "",
+      select: false,
+    },
+
+    mfaPendingSecret: {
+      type: String,
+      default: "",
+      select: false,
+    },
+
+    mfaRecoveryCodes: {
+      type: [String],
+      default: [],
+      select: false,
     },
   },
   {

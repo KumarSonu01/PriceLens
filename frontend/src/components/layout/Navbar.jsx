@@ -15,10 +15,10 @@ import {
   Scale,
   History,
 } from "lucide-react";
-import { logout } from "../../features/auth/authSlice";
+import { logoutSession } from "../../features/auth/authSlice";
 import { useTheme } from "../../context/ThemeContext";
 import { useCompare } from "../../features/compare/CompareContext";
-import api from "../../api/axios";
+import api, { resolveAvatarUrl } from "../../api/axios";
 import CommandPalette from "../ui/CommandPalette";
 import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
@@ -30,7 +30,7 @@ const Navbar = () => {
   const dispatch = useDispatch();
   const { theme, toggleTheme } = useTheme();
   const { compareItems } = useCompare();
-  const { userInfo } = useSelector((state) => state.auth);
+  const { userInfo, authChecked } = useSelector((state) => state.auth);
 
   const [keyword, setKeyword] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -58,7 +58,7 @@ const Navbar = () => {
 
   // Fetch live counts for logged-in user
   useEffect(() => {
-    if (!userInfo) {
+    if (!authChecked || !userInfo) {
       setWishlistCount(0);
       setAlertsCount(0);
       return;
@@ -87,7 +87,7 @@ const Navbar = () => {
     return () => {
       isMounted = false;
     };
-  }, [userInfo, location.pathname]);
+  }, [authChecked, userInfo, location.pathname]);
 
   // Global keyboard shortcuts (Cmd/Ctrl+K, /)
   useEffect(() => {
@@ -154,10 +154,10 @@ const Navbar = () => {
     navigate(`/search?keyword=${encodeURIComponent(term)}`);
   };
 
-  const logoutHandler = () => {
+  const logoutHandler = async () => {
     setUserMenuOpen(false);
     setMobileMenuOpen(false);
-    dispatch(logout());
+    await dispatch(logoutSession());
     navigate("/login");
   };
 
@@ -341,7 +341,7 @@ const Navbar = () => {
                   >
                     {userInfo?.avatar ? (
                       <img
-                        src={userInfo.avatar}
+                        src={resolveAvatarUrl(userInfo.avatar)}
                         alt={userInfo.name}
                         className="w-7 h-7 rounded-full object-cover"
                       />

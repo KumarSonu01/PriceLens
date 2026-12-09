@@ -1,5 +1,11 @@
-import { Suspense, lazy } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Suspense, lazy, useEffect } from "react";
+import { Routes, Route, useNavigate } from "react-router-dom";
+import { useDispatch } from "react-redux";
+import { hydrateAuth, logout } from "./features/auth/authSlice";
+import {
+  initializeCsrfToken,
+  setApiErrorHandler,
+} from "./api/axios";
 
 import Layout from "./components/layout/Layout";
 import CompareBar from "./components/compare/CompareBar";
@@ -46,6 +52,31 @@ const PageLoader = () => (
 );
 
 function App() {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    setApiErrorHandler((error) => {
+      if (error?.response?.status === 401) {
+        dispatch(logout());
+        navigate("/login", { replace: true });
+        return;
+      }
+
+      const code = error?.response?.data?.code;
+      if (
+        error?.response?.status === 403 &&
+        (code === "MFA_ENROLLMENT_REQUIRED" || code === "MFA_SETUP_REQUIRED")
+      ) {
+        navigate("/profile?mfaSetup=required", { replace: true });
+      }
+    });
+    initializeCsrfToken().catch((error) => {
+      console.error("CSRF token initialization failed:", error);
+    });
+    dispatch(hydrateAuth());
+  }, [dispatch, navigate]);
+
   return (
     <>
       <Layout>

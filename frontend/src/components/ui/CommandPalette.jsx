@@ -207,7 +207,7 @@ const CommandPalette = ({ isOpen, onClose }) => {
                       className="flex items-center gap-3 px-3 py-2 rounded-md cursor-pointer hover:bg-surface-2 transition-colors data-[selected=true]:bg-surface-2"
                     >
                       <UploadCloud className="w-4 h-4 text-muted" />
-                      <span>Import from Flipkart / Amazon</span>
+                      <span>Import from Flipkart / Amazon / Zepto / Blinkit</span>
                     </Command.Item>
                     <Command.Item
                       onSelect={() =>

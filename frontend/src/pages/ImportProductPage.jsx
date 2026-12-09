@@ -20,6 +20,57 @@ import FormField from "../components/ui/FormField";
 import PlatformBadge from "../components/ui/PlatformBadge";
 import Badge from "../components/ui/Badge";
 
+const IMPORT_PLATFORMS = [
+  {
+    id: "Flipkart",
+    label: "Flipkart India",
+    subtitle: "Direct Web Scraping",
+    endpoint: "/admin/import/flipkart",
+    domain: "flipkart.com",
+    placeholder: "https://www.flipkart.com/apple-iphone-15-black-128-gb/p/itm...",
+    hosts: ["flipkart.com", "dl.flipkart.com"],
+    tipTitle: "Flipkart India Tips",
+    tipText:
+      "Use desktop or mobile product URLs. PriceLens extracts live selling price, rating metadata, and default media assets.",
+  },
+  {
+    id: "Amazon",
+    label: "Amazon.in",
+    subtitle: "Direct ASIN Parsing",
+    endpoint: "/admin/import/amazon",
+    domain: "amazon.in",
+    placeholder: "https://www.amazon.in/dp/B0BDK62PDX",
+    hosts: ["amazon.in", "amzn.to", "amzn.in"],
+    tipTitle: "Amazon India Tips",
+    tipText:
+      "Ensure the URL includes the standard product path (e.g. /dp/ASIN). Affiliate tracking tags are automatically stripped.",
+  },
+  {
+    id: "Zepto",
+    label: "Zepto",
+    subtitle: "Quick Commerce Parsing",
+    endpoint: "/admin/import/zepto",
+    domain: "zeptonow.com",
+    placeholder: "https://www.zeptonow.com/pn/apple-iphone-15/pvid/...",
+    hosts: ["zeptonow.com", "zepto.com"],
+    tipTitle: "Zepto Tips",
+    tipText:
+      "Paste a canonical Zepto product page link (/pn/.../pvid/...). JSON-LD, Open Graph, and storefront selectors are parsed automatically.",
+  },
+  {
+    id: "Blinkit",
+    label: "Blinkit",
+    subtitle: "Instant Store Parsing",
+    endpoint: "/admin/import/blinkit",
+    domain: "blinkit.com",
+    placeholder: "https://blinkit.com/prn/product-name/prid/12345",
+    hosts: ["blinkit.com", "grofers.com"],
+    tipTitle: "Blinkit Tips",
+    tipText:
+      "Paste a Blinkit product page URL (/prn/.../prid/...). PriceLens extracts live price, brand, and product images.",
+  },
+];
+
 const ImportProductPage = () => {
   const navigate = useNavigate();
 
@@ -29,14 +80,18 @@ const ImportProductPage = () => {
   const [error, setError] = useState("");
   const [importedProduct, setImportedProduct] = useState(null);
 
+  const selectedPlatform =
+    IMPORT_PLATFORMS.find((p) => p.id === source) || IMPORT_PLATFORMS[0];
+
   // Auto-detect source when URL changes
   const handleUrlChange = (value) => {
     setUrl(value);
     const lower = value.toLowerCase();
-    if (lower.includes("amazon.in") || lower.includes("amzn.to") || lower.includes("amzn.in")) {
-      setSource("Amazon");
-    } else if (lower.includes("flipkart.com") || lower.includes("dl.flipkart.com")) {
-      setSource("Flipkart");
+    const matched = IMPORT_PLATFORMS.find((p) =>
+      p.hosts.some((host) => lower.includes(host))
+    );
+    if (matched) {
+      setSource(matched.id);
     }
   };
 
@@ -53,12 +108,9 @@ const ImportProductPage = () => {
       setError("");
       setImportedProduct(null);
 
-      const endpoint =
-        source === "Amazon"
-          ? "/admin/import/amazon"
-          : "/admin/import/flipkart";
-
-      const { data } = await api.post(endpoint, { url: url.trim() });
+      const { data } = await api.post(selectedPlatform.endpoint, {
+        url: url.trim(),
+      });
 
       if (data?.product) {
         setImportedProduct(data.product);
@@ -69,7 +121,9 @@ const ImportProductPage = () => {
       }
     } catch (err) {
       console.error("Import product error:", err);
-      const msg = err.response?.data?.message || "Product scraper failed. Please check the URL.";
+      const msg =
+        err.response?.data?.message ||
+        "Product scraper failed. Please check the URL.";
       setError(msg);
       toast.error(msg);
     } finally {
@@ -91,10 +145,14 @@ const ImportProductPage = () => {
             Back to Dashboard
           </button>
           <h1 className="text-3xl font-extrabold tracking-tight text-text">
-            Import <span className="font-serif italic font-normal text-muted">Product</span>
+            Import{" "}
+            <span className="font-serif italic font-normal text-muted">
+              Product
+            </span>
           </h1>
           <p className="text-sm text-muted mt-1">
-            Scrape live titles, specifications, and merchant price quotes directly from retail URLs.
+            Scrape live titles, specifications, and merchant price quotes directly
+            from retail URLs.
           </p>
         </div>
 
@@ -115,48 +173,34 @@ const ImportProductPage = () => {
           <label className="block text-xs font-mono font-semibold uppercase tracking-wider text-muted mb-3">
             Target Platform
           </label>
-          <div className="grid grid-cols-2 gap-4">
-            <button
-              type="button"
-              onClick={() => setSource("Flipkart")}
-              className={`p-4 rounded-xl border flex items-center justify-between transition-all ${
-                source === "Flipkart"
-                  ? "border-signal bg-signal/10 ring-1 ring-signal text-text"
-                  : "border-line bg-surface-2/40 hover:bg-surface-2 text-muted hover:text-text"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <PlatformBadge platform="Flipkart" />
-                <div className="text-left">
-                  <span className="font-bold text-sm block">Flipkart India</span>
-                  <span className="text-[11px] font-mono text-muted">Direct Web Scraping</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {IMPORT_PLATFORMS.map((platform) => (
+              <button
+                key={platform.id}
+                type="button"
+                onClick={() => setSource(platform.id)}
+                className={`p-4 rounded-xl border flex items-center justify-between transition-all ${
+                  source === platform.id
+                    ? "border-signal bg-signal/10 ring-1 ring-signal text-text"
+                    : "border-line bg-surface-2/40 hover:bg-surface-2 text-muted hover:text-text"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <PlatformBadge source={platform.id} />
+                  <div className="text-left">
+                    <span className="font-bold text-sm block">
+                      {platform.label}
+                    </span>
+                    <span className="text-[11px] font-mono text-muted">
+                      {platform.subtitle}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              {source === "Flipkart" && (
-                <CheckCircle2 className="w-5 h-5 text-signal" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSource("Amazon")}
-              className={`p-4 rounded-xl border flex items-center justify-between transition-all ${
-                source === "Amazon"
-                  ? "border-signal bg-signal/10 ring-1 ring-signal text-text"
-                  : "border-line bg-surface-2/40 hover:bg-surface-2 text-muted hover:text-text"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <PlatformBadge platform="Amazon" />
-                <div className="text-left">
-                  <span className="font-bold text-sm block">Amazon.in</span>
-                  <span className="text-[11px] font-mono text-muted">Direct ASIN Parsing</span>
-                </div>
-              </div>
-              {source === "Amazon" && (
-                <CheckCircle2 className="w-5 h-5 text-signal" />
-              )}
-            </button>
+                {source === platform.id && (
+                  <CheckCircle2 className="w-5 h-5 text-signal" />
+                )}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -165,23 +209,22 @@ const ImportProductPage = () => {
           <FormField
             label="Product Page URL"
             required
-            helperText={`Paste a complete canonical product link from ${source === "Amazon" ? "amazon.in" : "flipkart.com"}. We will parse title, image, specs, and retail price.`}
+            helperText={`Paste a complete canonical product link from ${selectedPlatform.domain}. We will parse title, image, specs, and retail price.`}
           >
             <div className="relative">
               <Input
                 type="url"
-                placeholder={
-                  source === "Amazon"
-                    ? "https://www.amazon.in/dp/B0BDK62PDX"
-                    : "https://www.flipkart.com/apple-iphone-15-black-128-gb/p/itm..."
-                }
+                placeholder={selectedPlatform.placeholder}
                 value={url}
                 onChange={(e) => handleUrlChange(e.target.value)}
                 required
                 className="pr-28 font-mono text-xs"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2">
-                <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                <Badge
+                  variant="outline"
+                  className="font-mono text-[10px] uppercase"
+                >
                   {source}
                 </Badge>
               </div>
@@ -192,7 +235,9 @@ const ImportProductPage = () => {
             <div className="p-4 rounded-lg bg-rise/10 border border-rise/30 text-rise text-sm flex items-start gap-3">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
               <div className="flex-1">
-                <span className="font-semibold block">Scraping Unsuccessful</span>
+                <span className="font-semibold block">
+                  Scraping Unsuccessful
+                </span>
                 <span className="text-xs leading-relaxed">{error}</span>
               </div>
             </div>
@@ -201,7 +246,7 @@ const ImportProductPage = () => {
           <div className="pt-2 flex items-center justify-between">
             <span className="text-xs text-muted flex items-center gap-1.5">
               <Globe className="w-3.5 h-3.5" />
-              Scraper runs headlessly with server-side rate protection
+              Scraper runs with server-side rate protection
             </span>
 
             <Button
@@ -211,7 +256,9 @@ const ImportProductPage = () => {
               loading={loading}
               icon={loading ? Loader2 : DownloadCloud}
             >
-              {loading ? `Importing from ${source}...` : `Import ${source} Product`}
+              {loading
+                ? `Importing from ${source}...`
+                : `Import ${source} Product`}
             </Button>
           </div>
         </form>
@@ -227,7 +274,7 @@ const ImportProductPage = () => {
                 Product Successfully Imported!
               </h2>
             </div>
-            <PlatformBadge platform={source} />
+            <PlatformBadge source={source} />
           </div>
 
           <div className="flex flex-col sm:flex-row gap-6 items-center">
@@ -273,7 +320,9 @@ const ImportProductPage = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate(`/admin/edit-product/${importedProduct._id}`)}
+              onClick={() =>
+                navigate(`/admin/edit-product/${importedProduct._id}`)
+              }
               icon={Edit}
             >
               Edit Specs
@@ -299,25 +348,18 @@ const ImportProductPage = () => {
 
       {/* Helper Tips */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="p-4 rounded-lg bg-surface border border-line text-xs space-y-1.5">
-          <span className="font-bold text-text block flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-signal" />
-            Amazon India Tips
-          </span>
-          <p className="text-muted leading-relaxed">
-            Ensure the URL includes the standard product path (e.g. <code>/dp/ASIN</code>). Affiliate tracking tags are automatically stripped.
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-surface border border-line text-xs space-y-1.5">
-          <span className="font-bold text-text block flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-signal" />
-            Flipkart India Tips
-          </span>
-          <p className="text-muted leading-relaxed">
-            Use desktop or mobile product URLs. PriceLens extracts live selling price, rating metadata, and default media assets.
-          </p>
-        </div>
+        {IMPORT_PLATFORMS.map((platform) => (
+          <div
+            key={platform.id}
+            className="p-4 rounded-lg bg-surface border border-line text-xs space-y-1.5"
+          >
+            <span className="font-bold text-text block flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-signal" />
+              {platform.tipTitle}
+            </span>
+            <p className="text-muted leading-relaxed">{platform.tipText}</p>
+          </div>
+        ))}
       </div>
     </div>
   );

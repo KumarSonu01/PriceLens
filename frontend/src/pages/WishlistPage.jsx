@@ -20,8 +20,11 @@ const WishlistPage = () => {
       setLoading(true);
       const { data } = await api.get("/wishlist");
       setWishlist(Array.isArray(data) ? data : []);
-    } catch {
-      toast.error("Failed to load wishlist");
+    } catch (error) {
+      setWishlist([]);
+      if (![401, 403].includes(error?.response?.status)) {
+        toast.error("Failed to load wishlist");
+      }
     } finally {
       setLoading(false);
     }
@@ -67,10 +70,12 @@ const WishlistPage = () => {
       if (!undone) {
         try {
           await api.delete(`/wishlist/${id}`);
-        } catch {
+        } catch (error) {
           // restore if server delete failed
           setWishlist((prev) => [itemToRemove, ...prev]);
-          toast.error("Could not remove item from server");
+          if (![401, 403].includes(error?.response?.status)) {
+            toast.error("Could not remove item from server");
+          }
         }
       }
     }, 4500);

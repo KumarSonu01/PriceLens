@@ -1,19 +1,11 @@
-const express =
-  require("express");
+const express = require("express");
 
-const router =
-  express.Router();
+const router = express.Router();
 
-const {
-  compareProducts,
-} = require(
-  "../controllers/comparisonController"
-);
+const validate = require("../middlewares/validateMiddleware");
+const { compareQuerySchema } = require("../validators/comparisonValidator");
+const { compareProducts } = require("../controllers/comparisonController");
 
-router.get(
-  "/",
-  compareProducts
-);
+router.get("/", validate({ query: compareQuerySchema }), compareProducts);
 
-module.exports =
-  router;
+module.exports = router;

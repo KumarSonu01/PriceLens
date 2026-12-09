@@ -11,6 +11,11 @@ require("../models/Product");
 const transporter =
   require("../config/mailer");
 
+const {
+  escapeHtml,
+  isSafeHttpUrl,
+} = require("../utils/sanitize");
+
 
 // ==========================================
 // CHECK PRICE ALERTS
@@ -94,7 +99,7 @@ const checkPriceAlerts =
 
 
           console.log(
-            `Alert belongs to: ${alert.user.email}`
+            `Processing alert ${alert._id}`
           );
 
 
@@ -207,7 +212,7 @@ const checkPriceAlerts =
           );
 
           console.log(
-            `Sending price alert email to ${alert.user.email}`
+            `Sending price alert email for alert ${alert._id}`
           );
 
 
@@ -289,10 +294,10 @@ const checkPriceAlerts =
                       "
                     >
                       Hello
-                      ${
+                      ${escapeHtml(
                         alert.user.name ||
                         "there"
-                      },
+                      )},
                     </p>
 
 
@@ -306,7 +311,7 @@ const checkPriceAlerts =
                       The price of
 
                       <strong>
-                        ${alert.product.title}
+                        ${escapeHtml(alert.product.title)}
                       </strong>
 
                       has reached your target price.
@@ -373,21 +378,21 @@ const checkPriceAlerts =
                         Store:
                       </strong>
 
-                      ${
+                      ${escapeHtml(
                         cheapestListing.source
-                      }
+                      )}
 
                     </p>
 
 
                     ${
-                      cheapestListing.productUrl
+                      isSafeHttpUrl(cheapestListing.productUrl)
                         ? `
 
                           <p>
 
                             <a
-                              href="${cheapestListing.productUrl}"
+                              href="${escapeHtml(cheapestListing.productUrl)}"
                               target="_blank"
                               rel="noopener noreferrer"
                               style="
@@ -455,7 +460,7 @@ const checkPriceAlerts =
           );
 
           console.log(
-            `Recipient: ${alert.user.email}`
+            `Alert ${alert._id} email dispatched`
           );
 
           console.log(

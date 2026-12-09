@@ -6,6 +6,7 @@ const PriceAlert =
 
 const Product =
   require("../models/Product");
+const getUserId = require("../utils/getUserId");
 
 
 // ==========================================
@@ -50,7 +51,7 @@ const createPriceAlert =
 
     const existingAlert =
       await PriceAlert.findOne({
-        user: req.user._id,
+        user: getUserId(req),
 
         product: productId,
 
@@ -73,7 +74,7 @@ const createPriceAlert =
       await PriceAlert.create({
 
         user:
-          req.user._id,
+          getUserId(req),
 
         product:
           productId,
@@ -100,7 +101,7 @@ const getUserAlerts =
 
     const alerts =
       await PriceAlert.find({
-        user: req.user._id,
+        user: getUserId(req),
       })
         .populate(
           "product",
@@ -139,10 +140,10 @@ const deletePriceAlert =
 
     if (
       alert.user.toString() !==
-      req.user._id.toString()
+      getUserId(req).toString()
     ) {
 
-      res.status(401);
+      res.status(403);
 
       throw new Error(
         "Not authorized"

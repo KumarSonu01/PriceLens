@@ -1,37 +1,25 @@
-const express =
-  require("express");
+const express = require("express");
 
-const router =
-  express.Router();
-
-const upload =
-  require("../middlewares/uploadMiddleware");
+const router = express.Router();
 
 const {
-  protect,
-} = require(
-  "../middlewares/authMiddleware"
-);
-
+  uploadAvatarFile,
+  validateImageFileSignature,
+} = require("../middlewares/uploadMiddleware");
+const { protect } = require("../middlewares/authMiddleware");
 const {
   uploadAvatar,
   removeAvatar,
-} = require(
-  "../controllers/uploadController"
-);
+} = require("../controllers/uploadController");
 
 router.post(
   "/avatar",
   protect,
-  upload.single("image"),
+  uploadAvatarFile,
+  validateImageFileSignature,
   uploadAvatar
 );
 
-router.delete(
-  "/avatar",
-  protect,
-  removeAvatar
-);
+router.delete("/avatar", protect, removeAvatar);
 
-module.exports =
-  router;
+module.exports = router;

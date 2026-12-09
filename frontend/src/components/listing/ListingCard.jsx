@@ -4,6 +4,7 @@ import PlatformBadge from "../ui/PlatformBadge";
 import PriceTag from "../ui/PriceTag";
 import Badge from "../ui/Badge";
 import Button from "../ui/Button";
+import { safeExternalUrl } from "../../lib/utils";
 
 const ListingCard = ({
   listing,
@@ -11,9 +12,9 @@ const ListingCard = ({
   savings = 0,
   marketAverage = 0,
 }) => {
-  const storeUrl = listing.isScraped
-    ? listing.productUrl
-    : listing?.seller?.storeLink;
+  const storeUrl = safeExternalUrl(
+    listing.isScraped ? listing.productUrl : listing?.seller?.storeLink
+  );
 
   const sellerName =
     listing?.seller?.shopName ||

@@ -7,6 +7,7 @@ const PriceAlert =
   require(
     "../models/PriceAlert"
   );
+const getUserId = require("../utils/getUserId");
 
 const createAlert =
   asyncHandler(
@@ -19,7 +20,7 @@ const createAlert =
       const alert =
         await PriceAlert.create({
           user:
-            req.user._id,
+            getUserId(req),
           product:
             productId,
           targetPrice,
@@ -37,7 +38,7 @@ const getMyAlerts =
       const alerts =
         await PriceAlert.find({
           user:
-            req.user._id,
+            getUserId(req),
         })
           .populate(
             "product",
@@ -70,7 +71,7 @@ const deleteAlert =
 
       if (
         alert.user.toString() !==
-        req.user._id.toString()
+        getUserId(req).toString()
       ) {
         res.status(403);
         throw new Error(

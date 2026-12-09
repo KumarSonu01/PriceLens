@@ -10,11 +10,9 @@ const Listing =
 const PriceHistory =
   require("../models/PriceHistory");
 
-const scrapeFlipkartProduct =
-  require("../scrapers/flipkartScraper");
-
-const scrapeAmazonProduct =
-  require("../scrapers/amazonScraper");
+const {
+  getScraper,
+} = require("../services/scraperService");
 
 
 // ==========================================
@@ -72,46 +70,17 @@ const startPriceRefreshJob =
               let scrapedData;
 
 
-              // ======================================
-              // FLIPKART
-              // ======================================
+              const scraper =
+                getScraper(
+                  listing.source
+                );
 
-              if (
-                listing.source ===
-                "Flipkart"
-              ) {
-
+              if (scraper) {
                 scrapedData =
-                  await scrapeFlipkartProduct(
+                  await scraper(
                     listing.productUrl
                   );
-
-              }
-
-
-              // ======================================
-              // AMAZON
-              // ======================================
-
-              else if (
-                listing.source ===
-                "Amazon"
-              ) {
-
-                scrapedData =
-                  await scrapeAmazonProduct(
-                    listing.productUrl
-                  );
-
-              }
-
-
-              // ======================================
-              // UNSUPPORTED SOURCE
-              // ======================================
-
-              else {
-
+              } else {
                 console.log(
                   `Skipping unsupported source: ${listing.source}`
                 );

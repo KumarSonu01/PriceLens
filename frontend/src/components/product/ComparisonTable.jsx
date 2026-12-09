@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ExternalLink, Check, X, ArrowUpDown, Award } from "lucide-react";
 import PlatformBadge from "../ui/PlatformBadge";
 import PriceTag from "../ui/PriceTag";
+import { safeExternalUrl } from "../../lib/utils";
 
 const ComparisonTable = ({ listings = [], marketAverage = 0, bestListingId }) => {
   const [sortAsc, setSortAsc] = useState(true);
@@ -54,9 +55,10 @@ const ComparisonTable = ({ listings = [], marketAverage = 0, bestListingId }) =>
           <tbody className="divide-y divide-line">
             {sortedListings.map((listing) => {
               const isBest = listing._id === bestListingId;
-              const storeUrl = listing.isScraped
+              const rawStoreUrl = listing.isScraped
                 ? listing.productUrl
                 : listing?.seller?.storeLink;
+              const storeUrl = safeExternalUrl(rawStoreUrl);
 
               const sellerName =
                 listing?.seller?.shopName ||

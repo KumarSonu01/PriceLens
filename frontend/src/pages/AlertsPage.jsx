@@ -23,8 +23,11 @@ const AlertsPage = () => {
       setLoading(true);
       const { data } = await api.get("/alerts/my-alerts");
       setAlerts(Array.isArray(data) ? data : []);
-    } catch {
-      toast.error("Failed to load active price alerts");
+    } catch (error) {
+      setAlerts([]);
+      if (![401, 403].includes(error?.response?.status)) {
+        toast.error("Failed to load active price alerts");
+      }
     } finally {
       setLoading(false);
     }
@@ -42,8 +45,10 @@ const AlertsPage = () => {
       setAlerts((prev) => prev.filter((a) => a._id !== deleteId));
       toast.success("Price alert decommissioned");
       setDeleteModalOpen(false);
-    } catch {
-      toast.error("Failed to delete alert");
+    } catch (error) {
+      if (![401, 403].includes(error?.response?.status)) {
+        toast.error("Failed to delete alert");
+      }
     } finally {
       setDeleting(false);
       setDeleteId(null);

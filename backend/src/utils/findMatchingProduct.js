@@ -1,6 +1,10 @@
 const Product =
   require("../models/Product");
 
+const {
+  escapeRegex,
+} = require("./sanitize");
+
 const normalize =
   (text = "") =>
     text
@@ -28,11 +32,8 @@ const findMatchingProduct =
     const products =
       await Product.find({
         brand: {
-          $regex:
-            new RegExp(
-              brand,
-              "i"
-            ),
+          $regex: escapeRegex(brand),
+          $options: "i",
         },
       });
 

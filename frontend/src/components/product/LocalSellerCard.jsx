@@ -1,9 +1,11 @@
 import { Store, MapPin, Phone, ExternalLink } from "lucide-react";
 import Card from "../ui/Card";
 import Button from "../ui/Button";
+import { safeExternalUrl } from "../../lib/utils";
 
 const LocalSellerCard = ({ seller }) => {
   if (!seller) return null;
+  const storeHref = safeExternalUrl(seller.storeLink);
 
   return (
     <Card hoverable className="p-5 flex flex-col justify-between">
@@ -35,9 +37,9 @@ const LocalSellerCard = ({ seller }) => {
       </div>
 
       <div className="mt-5 pt-3 border-t border-line">
-        {seller.storeLink ? (
+        {storeHref ? (
           <a
-            href={seller.storeLink}
+            href={storeHref}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full"

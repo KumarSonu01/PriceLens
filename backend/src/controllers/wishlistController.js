@@ -3,6 +3,7 @@ const asyncHandler = require("../middlewares/asyncHandler");
 const Wishlist = require("../models/Wishlist");
 
 const Product = require("../models/Product");
+const getUserId = require("../utils/getUserId");
 
 const addToWishlist =
   asyncHandler(async (req, res) => {
@@ -24,7 +25,7 @@ const addToWishlist =
 
     const existingWishlist =
       await Wishlist.findOne({
-        user: req.user._id,
+        user: getUserId(req),
 
         product: productId,
       });
@@ -39,7 +40,7 @@ const addToWishlist =
 
     const wishlist =
       await Wishlist.create({
-        user: req.user._id,
+        user: getUserId(req),
 
         product: productId,
       });
@@ -53,7 +54,7 @@ const getWishlist =
   asyncHandler(async (req, res) => {
     const wishlist =
       await Wishlist.find({
-        user: req.user._id,
+        user: getUserId(req),
       }).populate(
         "product"
       );
@@ -67,7 +68,7 @@ const checkWishlist =
   asyncHandler(async (req, res) => {
     const wishlist =
       await Wishlist.findOne({
-        user: req.user._id,
+        user: getUserId(req),
 
         product:
           req.params.productId,
@@ -104,9 +105,9 @@ const removeFromWishlist =
 
     if (
       wishlist.user.toString() !==
-      req.user._id.toString()
+      getUserId(req).toString()
     ) {
-      res.status(401);
+      res.status(403);
 
       throw new Error(
         "Not authorized"

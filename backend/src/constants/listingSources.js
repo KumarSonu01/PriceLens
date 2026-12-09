@@ -1,0 +1,19 @@
+const LISTING_SOURCES = {
+  AMAZON: "Amazon",
+  FLIPKART: "Flipkart",
+  ZEPTO: "Zepto",
+  BLINKIT: "Blinkit",
+  LOCAL_SELLER: "Local Seller",
+};
+
+const SCRAPABLE_SOURCES = [
+  LISTING_SOURCES.AMAZON,
+  LISTING_SOURCES.FLIPKART,
+  LISTING_SOURCES.ZEPTO,
+  LISTING_SOURCES.BLINKIT,
+];
+
+module.exports = {
+  LISTING_SOURCES,
+  SCRAPABLE_SOURCES,
+};

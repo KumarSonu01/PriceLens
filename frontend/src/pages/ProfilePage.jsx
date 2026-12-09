@@ -10,8 +10,10 @@ import {
   Heart,
   Bell,
   LayoutDashboard,
+  KeyRound,
+  ShieldAlert,
 } from "lucide-react";
-import api from "../api/axios";
+import api, { resolveAvatarUrl } from "../api/axios";
 import { setCredentials } from "../features/auth/authSlice";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
@@ -21,7 +23,7 @@ import Badge from "../components/ui/Badge";
 import Stat from "../components/ui/Stat";
 
 const ProfilePage = () => {
-  const { userInfo } = useSelector((state) => state.auth);
+  const { userInfo, authChecked } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
   const fileInputRef = useRef(null);
 
@@ -34,8 +36,22 @@ const ProfilePage = () => {
   const [wishlistCount, setWishlistCount] = useState(0);
   const [alertsCount, setAlertsCount] = useState(0);
 
+  // MFA management state
+  const [mfaSetupData, setMfaSetupData] = useState(null);
+  const [mfaVerifyCode, setMfaVerifyCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState([]);
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
+  const [mfaLoading, setMfaLoading] = useState(false);
+
   // Load seller profile & stats
   useEffect(() => {
+    if (!authChecked || !userInfo) {
+      setWishlistCount(0);
+      setAlertsCount(0);
+      return undefined;
+    }
+
     let isMounted = true;
     const loadProfileData = async () => {
       try {
@@ -46,9 +62,13 @@ const ProfilePage = () => {
         if (!isMounted) return;
         if (wRes.status === "fulfilled" && Array.isArray(wRes.value?.data)) {
           setWishlistCount(wRes.value.data.length);
+        } else {
+          setWishlistCount(0);
         }
         if (aRes.status === "fulfilled" && Array.isArray(aRes.value?.data)) {
           setAlertsCount(aRes.value.data.length);
+        } else {
+          setAlertsCount(0);
         }
       } catch {
         // ignore
@@ -68,11 +88,17 @@ const ProfilePage = () => {
     return () => {
       isMounted = false;
     };
-  }, [userInfo]);
+  }, [authChecked, userInfo]);
 
   const handleAvatarUpload = async (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      toast.error("Choose a JPEG, PNG, or WebP image.");
+      e.target.value = "";
+      return;
+    }
 
     const formData = new FormData();
     formData.append("image", file);
@@ -81,32 +107,33 @@ const ProfilePage = () => {
       setAvatarUploading(true);
       const { data } = await api.post("/upload/avatar", formData);
 
-      await api.put("/auth/profile", {
-        avatar: data.imageUrl,
-      });
-
-      // Update Redux state and localStorage without needing a full window reload
       const updatedUser = { ...userInfo, avatar: data.imageUrl };
       dispatch(setCredentials(updatedUser));
       toast.success("Profile photo updated");
-    } catch {
-      toast.error("Image upload failed");
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message || "Image upload failed. Try again."
+      );
     } finally {
       setAvatarUploading(false);
+      e.target.value = "";
     }
   };
 
   const handleRemoveAvatar = async () => {
+    if (!userInfo?.avatar || avatarUploading) return;
+
+    const previousAvatar = userInfo.avatar;
+    dispatch(setCredentials({ ...userInfo, avatar: "" }));
     try {
       setAvatarUploading(true);
       await api.delete("/upload/avatar");
-      await api.put("/auth/profile", { avatar: "" });
-
-      const updatedUser = { ...userInfo, avatar: "" };
-      dispatch(setCredentials(updatedUser));
       toast.success("Profile photo removed");
-    } catch {
-      toast.error("Failed to remove photo");
+    } catch (error) {
+      dispatch(setCredentials({ ...userInfo, avatar: previousAvatar }));
+      toast.error(
+        error?.response?.data?.message || "Failed to remove photo"
+      );
     } finally {
       setAvatarUploading(false);
     }
@@ -136,6 +163,59 @@ const ProfilePage = () => {
     }
   };
 
+  const handleStartMfaSetup = async () => {
+    try {
+      setMfaLoading(true);
+      const { data } = await api.post("/auth/mfa/setup");
+      setMfaSetupData(data);
+      setRecoveryCodes([]);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Failed to initiate MFA setup");
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleVerifyMfaSetup = async (e) => {
+    e.preventDefault();
+    try {
+      setMfaLoading(true);
+      const { data } = await api.post("/auth/mfa/verify-setup", {
+        code: mfaVerifyCode.trim(),
+      });
+      setRecoveryCodes(data?.recoveryCodes || []);
+      setMfaSetupData(null);
+      setMfaVerifyCode("");
+      if (data?.user) {
+        dispatch(setCredentials(data.user));
+      }
+      toast.success("Two-factor authentication enabled");
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Invalid TOTP code");
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleDisableMfa = async (e) => {
+    e.preventDefault();
+    try {
+      setMfaLoading(true);
+      await api.post("/auth/mfa/disable", {
+        password: disablePassword,
+        code: disableCode.trim(),
+      });
+      dispatch(setCredentials({ ...userInfo, mfaEnabled: false }));
+      setDisablePassword("");
+      setDisableCode("");
+      toast.success("Two-factor authentication disabled");
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Failed to disable MFA");
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
   const tabs = [
     { id: "account", label: "Account Overview", icon: User },
     ...(userInfo?.role === "local_seller"
@@ -154,14 +234,14 @@ const ProfilePage = () => {
               type="file"
               ref={fileInputRef}
               className="hidden"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               onChange={handleAvatarUpload}
             />
 
             <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-2 border-line bg-surface-2 overflow-hidden flex items-center justify-center shadow-lg relative">
               {userInfo?.avatar ? (
                 <img
-                  src={userInfo.avatar}
+                  src={resolveAvatarUrl(userInfo.avatar)}
                   alt={userInfo.name}
                   className="w-full h-full object-cover"
                 />
@@ -303,6 +383,104 @@ const ProfilePage = () => {
                 <span className="text-muted block">Primary Role Tier</span>
                 <span className="text-signal font-bold uppercase">{userInfo?.role}</span>
               </div>
+            </div>
+
+            {/* Two-Factor Authentication (TOTP) */}
+            <div className="pt-4 border-t border-line space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-signal" />
+                  <h4 className="text-sm font-bold text-text">
+                    Two-Factor Authentication (TOTP)
+                  </h4>
+                </div>
+                <Badge variant={userInfo?.mfaEnabled ? "signal" : "neutral"} size="sm">
+                  {userInfo?.mfaEnabled ? "ENABLED" : userInfo?.role === "admin" ? "REQUIRED FOR ADMIN" : "OPT-IN"}
+                </Badge>
+              </div>
+
+              {userInfo?.role === "admin" && !userInfo?.mfaEnabled && (
+                <div className="p-3 rounded-md bg-rise/10 border border-rise/30 text-xs text-rise flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Admin accounts must enroll in TOTP MFA before accessing administrative tools.</span>
+                </div>
+              )}
+
+              {!userInfo?.mfaEnabled && !mfaSetupData && (
+                <Button
+                  variant="signal"
+                  size="sm"
+                  onClick={handleStartMfaSetup}
+                  loading={mfaLoading}
+                >
+                  Enable Authenticator App (TOTP)
+                </Button>
+              )}
+
+              {mfaSetupData && (
+                <form onSubmit={handleVerifyMfaSetup} className="space-y-3 p-4 rounded-lg bg-surface-2/40 border border-line">
+                  <p className="text-xs text-muted">
+                    Add this secret key to Google Authenticator, 1Password, or Authy, then enter the 6-digit code below:
+                  </p>
+                  <div className="p-2.5 rounded bg-surface border border-line font-mono text-xs break-all select-all text-text">
+                    {mfaSetupData.secret}
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input
+                      type="text"
+                      placeholder="Enter 6-digit code"
+                      value={mfaVerifyCode}
+                      onChange={(e) => setMfaVerifyCode(e.target.value)}
+                      required
+                      className="sm:w-48 font-mono"
+                    />
+                    <Button type="submit" variant="signal" size="sm" loading={mfaLoading}>
+                      Verify &amp; Activate
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {recoveryCodes.length > 0 && (
+                <div className="p-4 rounded-lg bg-signal/10 border border-signal/30 space-y-2">
+                  <p className="text-xs font-bold text-text">
+                    Save your single-use recovery codes somewhere safe (shown once):
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs text-text">
+                    {recoveryCodes.map((code) => (
+                      <span key={code} className="px-2 py-1 rounded bg-surface border border-line text-center">
+                        {code}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {userInfo?.mfaEnabled && userInfo?.role !== "admin" && (
+                <form onSubmit={handleDisableMfa} className="space-y-3 pt-2 border-t border-line/60">
+                  <p className="text-xs text-muted">Disable TOTP MFA (requires password and current authenticator code):</p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input
+                      type="password"
+                      placeholder="Current password"
+                      value={disablePassword}
+                      onChange={(e) => setDisablePassword(e.target.value)}
+                      required
+                    />
+                    <Input
+                      type="text"
+                      placeholder="6-digit TOTP code"
+                      value={disableCode}
+                      onChange={(e) => setDisableCode(e.target.value)}
+                      required
+                      className="sm:w-44 font-mono"
+                    />
+                    <Button type="submit" variant="danger" size="sm" loading={mfaLoading}>
+                      Disable MFA
+                    </Button>
+                  </div>
+                </form>
+              )}
             </div>
           </Card>
         </div>

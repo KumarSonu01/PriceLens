@@ -44,6 +44,19 @@ const createReview =
       comment,
     } = req.body;
 
+    const productExists =
+      await Product.exists({
+        _id: productId,
+      });
+
+    if (!productExists) {
+      res.status(404);
+
+      throw new Error(
+        "Product not found"
+      );
+    }
+
     const existingReview =
       await Review.findOne({
         product:
@@ -130,7 +143,7 @@ const deleteReview =
       !isOwner &&
       !isAdmin
     ) {
-      res.status(401);
+      res.status(403);
 
       throw new Error(
         "Not authorized"

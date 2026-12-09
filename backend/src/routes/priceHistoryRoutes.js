@@ -1,19 +1,15 @@
-const express =
-  require("express");
+const express = require("express");
 
-const {
-  getPriceHistory,
-} = require(
-  "../controllers/priceHistoryController"
-);
+const validate = require("../middlewares/validateMiddleware");
+const { objectIdParam } = require("../validators/commonValidator");
+const { getPriceHistory } = require("../controllers/priceHistoryController");
 
-const router =
-  express.Router();
+const router = express.Router();
 
 router.get(
   "/:productId",
+  validate({ params: objectIdParam("productId") }),
   getPriceHistory
 );
 
-module.exports =
-  router;
+module.exports = router;

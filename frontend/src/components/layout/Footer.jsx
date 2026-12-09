@@ -50,7 +50,7 @@ const Footer = () => {
             </Link>
 
             <p className="text-muted text-sm leading-relaxed max-w-sm">
-              Cross-market intelligence terminal comparing Amazon, Flipkart, Zepto, and neighborhood local sellers in real time. Numbers, trends, and true price transparency.
+              Cross-market intelligence terminal comparing Amazon, Flipkart, Zepto, Blinkit, and neighborhood local sellers in real time. Numbers, trends, and true price transparency.
             </p>
 
             {/* Social & Contact */}

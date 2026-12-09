@@ -102,7 +102,7 @@ const AdminPage = () => {
     },
     {
       title: "Import Product",
-      description: "Scrape and sync live pricing data from Amazon or Flipkart URLs.",
+      description: "Scrape and sync live pricing data from Amazon, Flipkart, Zepto, or Blinkit URLs.",
       icon: DownloadCloud,
       to: "/admin/import-product",
       badge: "Automated",
@@ -196,7 +196,7 @@ const AdminPage = () => {
           <Stat
             label="Scraped & Imported"
             value={stats.importedProducts}
-            description="Via Amazon / Flipkart scrapers"
+            description="Via Amazon / Flipkart / Zepto / Blinkit scrapers"
           />
           <Stat
             label="Total Price Alerts"
@@ -311,7 +311,7 @@ const AdminPage = () => {
           <Layers className="w-5 h-5 text-signal shrink-0" />
           <div className="text-xs">
             <span className="font-semibold text-text block">Multi-Store Catalog</span>
-            <span className="text-muted">Amazon, Flipkart, Zepto, and verified neighborhood local shops.</span>
+            <span className="text-muted">Amazon, Flipkart, Zepto, Blinkit, and verified neighborhood local shops.</span>
           </div>
         </div>
 

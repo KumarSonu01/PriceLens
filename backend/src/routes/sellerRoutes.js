@@ -1,59 +1,39 @@
-const express =
-  require("express");
+const express = require("express");
 
 const {
   createSellerProfile,
   getSellerProfile,
   updateSellerProfile,
-} = require(
-  "../controllers/sellerController"
-);
+} = require("../controllers/sellerController");
 
 const {
   protect,
-} = require(
-  "../middlewares/authMiddleware"
-);
-
-const validate =
-  require(
-    "../middlewares/validateMiddleware"
-  );
-
+  requireMfaVerified,
+} = require("../middlewares/authMiddleware");
+const validate = require("../middlewares/validateMiddleware");
 const {
   sellerSchema,
-} = require(
-  "../validators/sellerValidator"
-);
+  updateSellerSchema,
+} = require("../validators/sellerValidator");
 
-const router =
-  express.Router();
+const router = express.Router();
 
-
-// Create seller profile
 router.post(
   "/",
   protect,
+  requireMfaVerified,
   validate(sellerSchema),
   createSellerProfile
 );
 
+router.get("/profile", protect, requireMfaVerified, getSellerProfile);
 
-// Get current seller profile
-router.get(
-  "/profile",
-  protect,
-  getSellerProfile
-);
-
-
-// Update current seller profile
 router.put(
   "/profile",
   protect,
+  requireMfaVerified,
+  validate(updateSellerSchema),
   updateSellerProfile
 );
 
-
-module.exports =
-  router;
+module.exports = router;

@@ -32,7 +32,7 @@ const RegisterPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState("buyer"); // 'buyer' | 'local_seller' | 'admin'
 
-  const [avatar, setAvatar] = useState("");
+  const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
 
@@ -54,6 +54,15 @@ const RegisterPage = () => {
     }
   }, [navigate, userInfo]);
 
+  useEffect(
+    () => () => {
+      if (avatarPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    },
+    [avatarPreview]
+  );
+
   // Password strength meter
   const passwordStrength = useMemo(() => {
     if (!password) return { score: 0, label: "Empty", color: "bg-line" };
@@ -69,26 +78,16 @@ const RegisterPage = () => {
     return { score: 3, label: "Strong", color: "bg-drop" };
   }, [password]);
 
-  const handleAvatarFile = async (file) => {
+  const handleAvatarFile = (file) => {
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append("image", file);
-
-    try {
-      setUploadingImage(true);
-      const { data } = await api.post("/upload/avatar", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-
-      setAvatar(data.imageUrl);
-      setAvatarPreview(data.imageUrl);
-      toast.success("Avatar uploaded");
-    } catch {
-      toast.error("Avatar upload failed");
-    } finally {
-      setUploadingImage(false);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      toast.error("Choose a JPEG, PNG, or WebP image.");
+      return;
     }
+
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
   };
 
   const submitHandler = async (e) => {
@@ -107,7 +106,6 @@ const RegisterPage = () => {
         email,
         password,
         role,
-        avatar,
         adminSecretKey,
         shopName,
         shopAddress,
@@ -117,14 +115,40 @@ const RegisterPage = () => {
       };
 
       const { data } = await api.post("/auth/register", payload);
+      let registeredUser = data;
+      let avatarUploadError = "";
 
-      dispatch(setCredentials(data));
-      toast.success("Account successfully created");
+      if (avatarFile) {
+        const formData = new FormData();
+        formData.append("image", avatarFile);
+        setUploadingImage(true);
+        try {
+          const { data: avatarData } = await api.post(
+            "/upload/avatar",
+            formData
+          );
+          registeredUser = { ...data, avatar: avatarData.imageUrl };
+        } catch (error) {
+          avatarUploadError =
+            error?.response?.data?.message || "Profile photo upload failed.";
+        } finally {
+          setUploadingImage(false);
+        }
+      }
 
-      if (data.role === "local_seller") {
+      dispatch(setCredentials(registeredUser));
+      if (avatarUploadError) {
+        toast.error(
+          `Account created, but the profile photo was not saved: ${avatarUploadError}`
+        );
+      } else {
+        toast.success("Account successfully created");
+      }
+
+      if (registeredUser.role === "local_seller") {
         navigate("/seller/dashboard");
-      } else if (data.role === "admin") {
-        navigate("/admin/dashboard");
+      } else if (registeredUser.role === "admin") {
+        navigate("/profile?mfaSetup=required");
       } else {
         navigate("/");
       }
@@ -249,13 +273,14 @@ const RegisterPage = () => {
                   preview={avatarPreview}
                   onFileSelect={handleAvatarFile}
                   onRemove={() => {
-                    setAvatar("");
+                    setAvatarFile(null);
                     setAvatarPreview("");
                   }}
                   loading={uploadingImage}
                   circular
+                  accept="image/jpeg,image/png,image/webp"
                   label="Select Photo"
-                  hint="PNG or JPG"
+                  hint="JPEG, PNG or WebP (up to 2 MB)"
                 />
                 <p className="text-xs text-muted max-w-xs">
                   Upload an optional identifier for your buyer profile or storefront logo.

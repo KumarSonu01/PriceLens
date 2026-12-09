@@ -383,11 +383,12 @@ const updateListing =
     // ========================================
 
     if (
+      !listing.seller ||
       listing.seller.toString() !==
       req.user._id.toString()
     ) {
 
-      res.status(401);
+      res.status(403);
 
       throw new Error(
         "Not authorized"
@@ -606,6 +607,7 @@ const deleteListing =
     // ========================================
 
     const isOwner =
+      Boolean(listing.seller) &&
       listing.seller.toString() ===
       req.user._id.toString();
 
@@ -620,7 +622,7 @@ const deleteListing =
       !isAdmin
     ) {
 
-      res.status(401);
+      res.status(403);
 
       throw new Error(
         "Not authorized"

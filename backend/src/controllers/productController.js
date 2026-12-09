@@ -7,6 +7,7 @@ const Listing = require("../models/Listing");
 const PriceHistory = require("../models/PriceHistory");
 
 const createSlug = require("../utils/slugify");
+const { escapeRegex } = require("../utils/sanitize");
 
 const createProduct = asyncHandler(
   async (req, res) => {
@@ -69,7 +70,7 @@ const getProducts =
 
     if (keyword) {
       query.title = {
-        $regex: keyword,
+        $regex: escapeRegex(String(keyword)),
         $options: "i",
       };
     }

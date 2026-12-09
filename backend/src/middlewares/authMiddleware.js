@@ -1,83 +1,93 @@
-const jwt = require("jsonwebtoken");
+const User = require("../models/User");
+const { verifyAccessToken } = require("../utils/generateToken");
+const { validateAndTouchSession } = require("../services/sessionService");
 
-const User =
-  require("../models/User");
+const ACCESS_COOKIE_NAME = "pricelens_access";
 
-const protect = async (
-  req,
-  res,
-  next
-) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith(
-      "Bearer"
-    )
-  ) {
-    try {
-      token =
-        req.headers.authorization.split(
-          " "
-        )[1];
-
-      const decoded =
-        jwt.verify(
-          token,
-          process.env.JWT_SECRET
-        );
-
-      console.log(
-        "Decoded Token:",
-        decoded
-      );
-
-      req.user =
-        await User.findById(
-          decoded.id
-        ).select("-password");
-
-      console.log(
-        "User Found:",
-        req.user
-      );
-
-      if (!req.user) {
-        return res
-          .status(401)
-          .json({
-            message:
-              "User not found",
-          });
-      }
-
-      next();
-    } catch (error) {
-      console.error(
-        "Auth Error:",
-        error.message
-      );
-
-      return res
-        .status(401)
-        .json({
-          message:
-            "Not authorized, token failed",
-        });
-    }
+const extractTokenFromRequest = (req) => {
+  if (req.cookies && req.cookies[ACCESS_COOKIE_NAME]) {
+    return { token: req.cookies[ACCESS_COOKIE_NAME], source: "cookie" };
   }
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    return { token: authHeader.slice(7).trim(), source: "header" };
+  }
+  return { token: null, source: null };
+};
+
+const protect = async (req, res, next) => {
+  const { token, source } = extractTokenFromRequest(req);
 
   if (!token) {
-    return res
-      .status(401)
-      .json({
-        message:
-          "Not authorized, no token",
+    return res.status(401).json({
+      message: "Not authorized, no token",
+    });
+  }
+
+  try {
+    const decoded = verifyAccessToken(token);
+
+    if (decoded.sid) {
+      const sessionCheck = await validateAndTouchSession(decoded.sid);
+      if (!sessionCheck.valid) {
+        return res.status(401).json({
+          message: sessionCheck.reason || "Session expired",
+        });
+      }
+      req.sessionId = decoded.sid;
+      req.sessionMfaVerified = Boolean(sessionCheck.session?.mfaVerified);
+    } else {
+      return res.status(401).json({
+        message: "Not authorized, invalid session",
       });
+    }
+
+    const user = await User.findById(decoded.id).select("-password");
+    if (!user) {
+      return res.status(401).json({
+        message: "User not found",
+      });
+    }
+
+    req.user = user;
+    req.authSource = source;
+    next();
+  } catch {
+    return res.status(401).json({
+      message: "Not authorized, token failed",
+    });
   }
 };
 
+const requireMfaVerified = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
+
+  if (req.user.role !== "admin") {
+    return next();
+  }
+
+  if (!req.user.mfaEnabled) {
+    return res.status(403).json({
+      message: "Multi-factor authentication enrollment is required for admin accounts",
+      code: "MFA_SETUP_REQUIRED",
+    });
+  }
+
+  if (!req.sessionMfaVerified) {
+    return res.status(403).json({
+      message: "Multi-factor authentication verification is required",
+      code: "MFA_REQUIRED",
+    });
+  }
+
+  next();
+};
+
 module.exports = {
+  ACCESS_COOKIE_NAME,
+  extractTokenFromRequest,
   protect,
+  requireMfaVerified,
 };

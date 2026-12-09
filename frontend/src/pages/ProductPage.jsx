@@ -4,6 +4,7 @@ import { useSelector } from "react-redux";
 import { Bell } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../api/axios";
+import { safeExternalUrl } from "../lib/utils";
 
 import ProductHero from "../components/product/ProductHero";
 import ComparisonTable from "../components/product/ComparisonTable";
@@ -90,9 +91,11 @@ const ProductPage = () => {
 
   const bestListing = sortedListings[0];
   const bestListingId = bestListing?._id;
-  const bestListingUrl = bestListing?.isScraped
-    ? bestListing.productUrl
-    : bestListing?.seller?.storeLink;
+  const bestListingUrl = safeExternalUrl(
+    bestListing?.isScraped
+      ? bestListing.productUrl
+      : bestListing?.seller?.storeLink
+  );
 
   const localSellers = useMemo(() => {
     return listings

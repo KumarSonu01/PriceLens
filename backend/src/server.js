@@ -1,46 +1,29 @@
 require("dotenv").config();
 
-const app =
-  require("./app");
+const { installLoggerFilter } = require("./utils/logger");
+const { assertStartupSecurityConfig } = require("./config/securityConfig");
 
-const connectDB =
-  require("./config/db");
+installLoggerFilter();
+assertStartupSecurityConfig();
 
-const startPriceRefreshJob =
-  require(
-    "./jobs/priceRefreshJob"
-  );
-
+const app = require("./app");
+const connectDB = require("./config/db");
+const startPriceRefreshJob = require("./jobs/priceRefreshJob");
 
 // ==========================================
 // DATABASE
 // ==========================================
-
 connectDB();
-
 
 // ==========================================
 // PORT
 // ==========================================
-
-const PORT =
-  process.env.PORT ||
-  5000;
-
+const PORT = process.env.PORT || 5000;
 
 // ==========================================
 // SERVER
 // ==========================================
-
-app.listen(
-  PORT,
-  "0.0.0.0",
-  () => {
-
-    console.log(
-      `Server running on port ${PORT}`
-    );
-
-    startPriceRefreshJob();
-  }
-);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Server running on port ${PORT}`);
+  startPriceRefreshJob();
+});
